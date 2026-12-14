@@ -3,13 +3,18 @@ import {seaLevel,forEachSplashDrop} from './water.js';
 import {renderPixelRatio} from './viewport.js?v=35';
 import * as T from './vendor/three.module.min.js';
 import {caveFaces,tripStoneAt} from './cave.js';
-import {paintedFlora,palmFrond,coastalStone,trailMaterial,waterMaterial} from './island-art.js?v=35';
+import {paintedFlora,palmFrond,coastalStone,cliffMaterials,trailMaterial,trailTints,woodMaterial,waterMaterial} from './island-art.js?v=39';
+import {createEffects,createJewel} from './effects.js';
 import {createRunner} from './runner.js';
 import {createPursuer} from './pursuer.js';
 
 // Each course is built once. Its static scenery shares instanced geometry.
 export function createTempleScene(canvas) {
-    const renderer = new T.WebGLRenderer({canvas, antialias:true, powerPreference:'high-performance'});
+    // The skinned characters use textureSize(), which requires WebGL 2.
+    // A WebGL 1 context can initialise successfully but leave the runner invisible.
+    const context=canvas.getContext('webgl2',{antialias:true,powerPreference:'high-performance'});
+    if (!context) return null;
+    const renderer = new T.WebGLRenderer({canvas,context});
     renderer.shadowMap.enabled=true;
     renderer.shadowMap.type=T.PCFSoftShadowMap;
     const scene = new T.Scene(), camera = new T.PerspectiveCamera(58,1,.1,160);
@@ -19,8 +24,8 @@ export function createTempleScene(canvas) {
     const horizonReady={value:0};
     const horizon=loader.load('./assets/island-horizon.webp',()=>{horizonReady.value=1;});
     horizon.colorSpace=T.SRGBColorSpace;horizon.wrapS=T.MirroredRepeatWrapping;
-    scene.add(new T.HemisphereLight(0xffeade,0x88a5a1,1.66));
-    const sun=new T.DirectionalLight(0xffdfb1,2.24);
+    scene.add(new T.HemisphereLight(0xfff9ed,0x80b9d1,1.83));
+    const sun=new T.DirectionalLight(0xffe0af,2.52);
     sun.position.set(-11,19,1);sun.target.position.set(0,0,-11);
     sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);
     Object.assign(sun.shadow.camera,{left:-17,right:17,top:17,bottom:-17,near:.2,far:59});
@@ -33,22 +38,37 @@ export function createTempleScene(canvas) {
             float h=smoothstep(-.02,.65,d.y),s=dot(d,normalize(vec3(-.42,.42,-1.)));
             vec3 col=mix(vec3(.82,.85,.71),vec3(.35,.68,.71),h);
             col+=vec3(.28,.17,.02)*pow(max(s,0.),18.);
-            col=mix(col,vec3(1.,.92,.68),smoothstep(.992,.995,s));vec2 uv=vec2(.5+atan(d.x,-d.z)/1.85,clamp(.12+d.y*1.03,0.,1.));
+            col=mix(col,vec3(1.,.92,.68),smoothstep(.992,.995,s));// Mirror a whole number of horizons without a seam behind the camera.
+            float angle=atan(d.x,-d.z);
+            float u=.5+asin(sin(2.*angle))/3.14159265;
+            vec2 uv=vec2(u,clamp(.12+d.y*1.03,0.,1.));
             gl_FragColor=vec4(mix(col,texture2D(paint,uv).rgb,ready),1.);
             #include <colorspace_fragment>
             }`
     }));
     scene.add(sky);
-    const box=new T.BoxGeometry(), rock=coastalStone(), gem=new T.LatheGeometry([[0,-.52],[.39,-.09],[.44,.08],[.24,.35],[.055,.42],[0,.42]].map(([r,y])=>new T.Vector2(r,y)),8);
+    const effects=createEffects(scene), jewel=createJewel();
+    // Use a slightly cooler daylight grade for the hand-painted horizon.
+    canvas.style.filter='saturate(1.18) contrast(1.05)';
+    const box=new T.BoxGeometry(), rock=coastalStone();
     const flame=new T.LatheGeometry([[.02,-.45],[.28,-.35],[.36,-.12],[.25,.12],[.12,.29],[.012,.50]]
         .map(([r,y])=>new T.Vector2(r,y)),10);
     const ember=flame.attributes.position;
     for(let i=0;i<ember.count;i++)ember.setX(i,ember.getX(i)+.19*(ember.getY(i)+.45)**2);
     const glow=new T.MeshBasicMaterial();
+    glow.onBeforeCompile=shader=>{
+        shader.uniforms.flameTime=sprayTime;
+        shader.vertexShader='uniform float flameTime;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+            #include <begin_vertex>
+            float phase=flameTime*9.+instanceMatrix[3].z;
+            float tip=pow(position.y+.5,2.);
+            transformed.xy+=tip*vec2(.23*sin(phase),.12*sin(phase*1.7));`);
+    };
     const pole=new T.CylinderGeometry(.43,.53,1,12), cone=new T.ConeGeometry(.5,1,7);
     const mat=new T.MeshStandardMaterial({roughness:.93});
-    const stoneMaterial=mat.clone();stoneMaterial.vertexColors=true;
     const spray=rock.clone(), foam=mat.clone(), sprayTime={value:0};
+    const terrain=cliffMaterials(sprayTime);
+    const waterfall=new T.CylinderGeometry(.41,.59,1,14);
     foam.onBeforeCompile=shader=>{
         shader.uniforms.sprayTime=sprayTime;
         shader.vertexShader='uniform float sprayTime;\n'+shader.vertexShader.replace('#include <begin_vertex>',
@@ -61,6 +81,7 @@ export function createTempleScene(canvas) {
         -.47,.18,.44,0,-.13,1,0,.32,.48, 0,.32,.48,0,-.13,1,.47,.18,.44
     ],3));leaf.computeVertexNormals();
     const leaves=mat.clone();leaves.side=T.DoubleSide;
+    const bark=woodMaterial();
     const flora=paintedFlora(loader), frond=palmFrond(), trunk=new T.CylinderGeometry(.42,.54,1,10,5);
     const trunkVertices=trunk.attributes.position;
     for(let i=0;i<trunkVertices.count;i++){
@@ -69,7 +90,27 @@ export function createTempleScene(canvas) {
     }
     trunk.computeVertexNormals();
     const trail=new T.BoxGeometry(),paintedTrail=trailMaterial(loader);
-    const roof=new T.SphereGeometry(.5,18,8,0,Math.PI*2,0,Math.PI*.52);
+    const roof=new T.SphereGeometry(.5,32,12,0,Math.PI*2,0,Math.PI*.52);
+    const straw=mat.clone();
+    straw.onBeforeCompile=shader=>{
+        shader.vertexShader='varying vec2 thatch;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+            #include <begin_vertex>
+            thatch=uv;
+            transformed.y+=.035*sin(uv.x*94.25)*(1.-uv.y);`);
+        shader.fragmentShader='varying vec2 thatch;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+            #include <color_fragment>
+            float strand=sin(490.*thatch.x+2.*sin(201.*thatch.x));
+            float skirt=fract(thatch.y*6.+.05*strand);
+            diffuseColor.rgb*=.76+.19*strand+.29*skirt-.29*smoothstep(.85,1.,skirt);`);
+    };
+    const volcano=new T.CylinderGeometry(.115,.67,1,23,6);
+    const basalt=volcano.attributes.position;
+    for(let i=0;i<basalt.count;i++){
+        const x=basalt.getX(i),y=basalt.getY(i),z=basalt.getZ(i);
+        const a=Math.atan2(z,x), k=1+.15*Math.sin(7*a+2*y)+.11*Math.sin(5*a-3*y);
+        basalt.setXYZ(i,x*k,y+.036*Math.sin(4*a-5*y),z*k);
+    }
+    volcano.computeVertexNormals();
     function buildLandscape(course) {
         const forest=new T.Group();scene.add(forest);
         const approach=new T.Group();forest.add(approach);
@@ -97,13 +138,17 @@ export function createTempleScene(canvas) {
         }
         let seed=8925;
         function random(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;}
-        const basalt=[0x536359,0x77806b,0x667565,0x899078], paving=course.stone;
+        const basalt=[0x44655c,0x708670,0x647169,0x91a96d], paving=trailTints[courses.indexOf(course)];
         const green=[0x346748,0x4f8050,0x628d4d,0x235c49,0x7b9c4d];
         const pick=colors=>colors[Math.floor(random()*colors.length)];
         function palm(x,z,height) {
             const tilt=(random()-.5)*.22;
-            put(trunk,0x967151,x,height*.5-.73,z,.40,height,.42,0,0,tilt);
+            put(trunk,0xc49f7a,x,height*.5-.73,z,.40,height,.42,0,0,tilt);
             const crown=x+.64-height*.50*Math.sin(tilt);
+            for(const side of [-1,1]){
+                put(rock,0x8e682f,crown+side*.16,height-.91,z+.08,.42,.52,.43);
+                put(rock,0xb18d38,crown+side*.14,height-.88,z-.13,.37,.43,.43);
+            }
             for(let i=0;i<9;i++)
                 put(frond.geo,pick(green),crown,height-.72,z,.98+random()*.64,2.6,2.8+random()*1.3,(random()-.55)*.58,i*.698+tilt);
 
@@ -114,18 +159,30 @@ export function createTempleScene(canvas) {
             if(openSpan(course,j))continue;
             if(course.turns.some(([at])=>Math.abs(j-at)<=2))continue;
             const z=-j;
-            put(trail,paving[1],0,-.19,z,4.96,.38,1.005);
+            put(trail,paving,0,-.26,z,5.12,.52,1.002);
             for(const s of [-1,1]){
-                const x=s*2.55;
-                put(rock,pick(basalt),x,-.22,z,.65,.57,1.26,0,.08*Math.sin(j));
+                const x=s*2.65;
+                // The capstones and broken mossy edges sit outside the lanes.
+                put(rock,pick(basalt),s*2.67,-.26,z,.57,.64,1.33,0,.08*Math.sin(j));
+                if((j+3*s)%5===0 && !lava){
+                    for(let n=-2;n<=2;n++){
+                        put(leaf,n%2?0x668e33:0x9fb535,s*2.6,.01,z+n*.052,.18,.44,.48,
+                            -.4-Math.cos(n)*.25,s*1.3+n*.52);
+                    }
+                }
                 if(j%4===0){
-                    put(rock,0x637b53,s*(8.3+random()*2),-1.3,z,8,2.6,7.2);
-                    put(box,0xa6bc98,s*(3.9+random()*1.3),-.894,z,.8+random(),.01,.045);
+                    put(rock,lava?0x604b48:0x467041,s*(8.8+random()*2),-1.35,z,7.7,2.6,7.2);
                     put(rock,pick(basalt),s*(4+random()*5),-.58,z,2+random()*2,1.6,2.3);
                     const fx=s*(3.1+random()*1.5);
-                    if(j%8===0){
-                        const size=.85+random()*.44, shrub=lava || plains?3:2;
-                        put(flora.shapes[shrub],0xf1ebd8,fx,-.38,z,2.6*size,1.32*size,1);
+                    const size=.77+random()*.5, shrub=lava || plains?3:2;
+                    put(flora.shapes[shrub],0xfffbe3,fx,-.31,z,2.65*size,1.36*size,1);
+                    if(!lava && !plains && j%8===0){
+                        // Heliconia spikes rise through the low ferns.
+                        const bx=s*3.22;
+                        for(let n=0;n<5;n++){
+                            const sign=n%2 ? -1 : 1;
+                            put(leaf,n<3 ? 0xf53217 : 0xff9134,bx,.48+n*.112,z+.26,.16,.39,.37,-.8,sign*1.16);
+                        }
                     }
                 }
                 if(j%7===0){
@@ -134,18 +191,32 @@ export function createTempleScene(canvas) {
                         const h=4.4+random()*3;
                         if(j%21===0)palm(x,z,h);
                         else put(flora.shapes[0],0xfff7e2,x,-.54,z,h*.77,h,1);
-                        put(rock,0x8c9562,x,-1.03,z,4.9,1.2,3.9);
+                        put(rock,0x779240,x,-1.03,z,4.9,1.2,3.9);
                     }
                     else if(lava){
-                        put(rock,0x48404a,x,.3,z,3,3.6,3.7);
+                        put(rock,0x413544,x,.14,z,3,2.9,3.7);
+                        for(let i=0;i<6;i++){
+                            const height=1.16+.75*Math.sin(x+i*1.35);
+                            put(rock,i%2?0x54404a:0x855c4c,x-s*1.12,height*.28-.53,z+i-2.5,
+                                1.45,height,1.85,.12,i,.21);
+                        }
                         put(box,0xe87638,x,.12,z+1.7,2,.06,.15,0,.32);
-                        if(j%21===0)put(cone,0x513f47,x*2.4,2,z,12,9,12);
+                        if(j%21===0){
+                            const height=7+Math.cos(x)*2;
+                            put(volcano,0x62474a,x*2.4,1.7,z,15,height,14,0,x);
+                        }
                     }else if(fern){
-                        put(pole,0x594b3b,x,1.5,z,.3,3,.3);
+                        put(flora.shapes[2],0x7ad57c,x,-.42,z,5.2,2.3,1);
+                        put(trunk,0xa29366,x-.41,1.38,z,.35,3.5,.4);
                         for(let k=0;k<12;k++)
                             put(frond.geo,k%2?0x99bc89:0x648b6a,x,2.9,z,.58,1.3,2.8,-.3,k*.524);
                     }else if(cliffs){
-                        put(rock,0x948679,x,-.55,z,6,3.4,5.8);
+                        for(let i=0;i<5;i++){
+                            const rise=.93+1.2*Math.sin(x+i*1.5)**2;
+                            put(rock,i%2?0xad927c:0x86766b,x+s*.66*Math.sin(i),rise*.43-1.01,z+i-2,
+                                3.5,rise,2.06,.03,.23*i,.19);
+                        }
+                        put(flora.shapes[2],0xd4cf86,x,.27,z,2.64,1.36,1);
                         if(j%21===0){
                             for(let k=0;k<7;k++){
                                 const height=1.8+2*Math.sin(k*.97)**2;
@@ -153,15 +224,29 @@ export function createTempleScene(canvas) {
                             }
                         }
                     }else if(plains){
-                        put(rock,0x919049,x,-.3,z,9,2.1,8);
-                        for(let k=0;k<5;k++)put(leaf,k%2?0xc6ae5e:0xb59a49,x+Math.sin(k),.6,z+Math.cos(k),.26,1,1.6,-1.15,k);
+                        put(rock,0x919049,x,-.56,z,7,2.1,8);
+                        for(let k=0;k<18;k++){
+                            const blade=x+.85*Math.sin(k*1.64);
+                            put(leaf,k%2?0xd4ae4d:0x938538,blade,.35,z+2.8*Math.cos(k),.22,.65,1.14,-1.10,k);
+                        }
+                        put(flora.shapes[2],0xf2c578,x,.22,z-.4,3.55,1.54,1);
                         if(j%21===0)put(rock,0x77604f,x*2,.7,z,7,4.2,9);
                     }else if(falls){
-                        const height=7+random()*5;
-                        put(rock,0x466352,x*1.4,height*.36,z,8,height,9);
-                        if(j%21===0){
-                            for(let k=-1;k<=1;k++)put(box,k?0x9ed3d0:0xe0ece0,x*1.4-s*2.9,height*.32,z+k*.48,.3,height*.72,.52,0,0,-s*.13);
-                            put(rock,0xccdfd3,x*1.4-s*3.4,-.2,z,2.4,.7,2.8);
+                        const wall=s*(8.3+.42*Math.sin(x)),lip=4.4+random()*3;
+                        put(rock,0x44665d,wall+s*.45,lip*.43,z,5.3,lip*1.36,7.4);
+                        for(const side of [-1,1]){
+                            const h=lip*(.66+.23*Math.cos(x+side));
+                            put(rock,0x456a56,wall-s*1.64,h*.44,z+side*2.45,3.4,h*1.4,3.1);
+                            put(flora.shapes[2],0xa6dbc0,wall-s*2.7,h*.78,z+side*2.5,4.3,2.3,1);
+                        }
+                        put(flora.shapes[1],0x97c6ad,wall,lip*.8,z+.64,6.1,4.6,1);
+                        if((j/7+s)%3===0 || j===14){
+                            for(let k=-1;k<=1;k++){
+                                const waterX=wall-s*(2.58+.2*Math.cos(k));
+                                put(waterfall,k?0x92cdde:0xc0e6e8,waterX,lip*.49,z+k*.57,.62,lip*1.09,.75,0,0,-s*.11);
+                                put(spray,0xe5f7f1,waterX-s*.39,.05,z+k*.68,1.52,.84,1.5);
+                            }
+                            put(rock,0xccdfd3,wall-s*3.4,-.27,z,2.4,.7,2.8);
                         }
                     }
                 }
@@ -182,24 +267,38 @@ export function createTempleScene(canvas) {
                 put(box,0xa68159,x,.3,z,4.4,.35,3.2);
                 for(const sx of [-1,1])for(const sz of [-1,1])
                     put(pole,0x835c3c,x+sx*1.55,1.35,z+sz, .18,2,.18);
-                put(roof,0xbf8d52,x,2.28,z,5.5,3.1,4.5);
+                put(roof,0xc18d53,x,2.28,z,5.5,3.1,4.5);
+                for(const side of [-1,1]){
+                    put(box,0x7c4935,x,.93,z+side,3.24,.14,.16);
+                    put(box,0xffc666,x,2.15,z+side,3.5,.12,.20);
+                }
                 put(pole,0x997048,x,2.24,z,5.55,.17,4.58);
             }
         }
         for(const [at,dir] of course.turns){
             const x=-dir*2.85,z=3-at;
             // Fill the shared 5 m square once. Its two open sides connect the legs.
-            put(trail,paving[1],0,-.19,-at,5,.38,5);
+            put(trail,paving,0,-.26,-at,5.12,.52,5.01);
             put(box,pick(basalt),-dir*2.55,-.16,-at,.37,.47,5.49);
             put(box,pick(basalt),0,-.16,-at,5.45,.47,.37,0,0,0,2.55);
             put(pole,0x795537,x,.85,z,.15,1.7,.15);
-            put(box,0x283c32,x,1.62,z,1.32,.72,.15);
-            for(const offset of [-.24,.16])for(const side of [-1,1]){
-                put(box,0xffd174,x+offset,1.62+side*.105,z+.10,.38,.09,.06,0,0,-dir*side*.65);
+            put(box,0xe7a344,x,1.62,z,1.48,.96,.17);
+            put(box,0x0c3740,x,1.62,z+.05,1.36,.84,.18);
+            for(const offset of [-.29,.21])for(const side of [-1,1]){
+                put(box,0xffe176,x+offset,1.62+side*.145,z+.16,.48,.14,.06,0,0,-dir*side*.77);
+            }
+            // Inlaid arrowheads delineate the outside of the bend.
+            for(const dx of [-1,0,1])for(const side of [-1,1]){
+                put(box,0x07494c,dx,.009,-at,1.04,.022,.29,0,-dir*side*.64,0,1.52+side*.28);
+                put(box,0xffce63,dx,.023,-at,.91,.018,.14,0,-dir*side*.64,0,1.52+side*.28);
             }
         }
         for(const at of [...course.gaps.map(g=>g-2),course.cable.at+1]){
-            put(box,0xe3ba79,0,.016,-at-.36,4.72,.035,.16);
+            put(box,0x123a3c,0,.009,-at-.14,4.17,.025,.70);
+            for(const dz of [-.18,.46])put(box,0xeaa74d,0,.025,-at-dz,4.19,.025,.074);
+            for(let i=-2;i<=2;i++)for(const side of [-1,1]){
+                put(box,0xffcb51,i*.79+side*.15,.026,-at-.16,.41,.022,.155,0,-side*.56);
+            }
         }
         // Poles straddle the zip lane; a sagging cable joins the crossarms.
         const cable=course.cable, laneX=cable.lane*1.55;
@@ -211,11 +310,25 @@ export function createTempleScene(canvas) {
         }
         for(let d=cable.at;d<cable.end;d++){
             const y=cableHeight(cable,d)+.40, next=cableHeight(cable,d+1)+.40;
-            put(box,0x453830,laneX,(y+next)/2,-d-.5,.075,.075,Math.hypot(1,next-y)+.02,Math.atan(next-y));
+            put(box,0x453830,laneX,(y+next)/2,-d-.5,.045,.045,Math.hypot(1,next-y)+.02,Math.atan(next-y));
         }
-        for(const x of [-2.75,2.75])put(pole,0xdbac65,x,1.8,-course.length,.22,3.6,.22);
-        put(box,0xf0c279,0,3.48,-course.length,5.8,.32,.23);
-        const surfaces=new Map([[rock,stoneMaterial],[frond.geo,frond.mat],[trail,paintedTrail],[leaf,leaves],[spray,foam],[flame,glow],
+        // Leave space above both a jumping runner and the chase camera.
+        const end=-course.length, lintel=4.4;
+        for(const x of [-2.68,2.68]){
+            put(pole,0x7c4935,x,(lintel+.32)*.5,end,.46,lintel+.32,.46);
+            for(const h of [.32,.55,lintel-.64,lintel-.42,lintel+.39]){
+                put(pole,0xe4a951,x,h,end,.54,.13,.54);
+            }
+            put(flame,0xff7e19,x,lintel+.76,end,.44,1.1,.44);
+        }
+        put(box,0x774031,0,lintel,end,6.3,.58,.37);
+        for(const h of [lintel-.27,lintel+.29])put(box,0xefad54,0,h,end,6.39,.10,.42);
+        put(box,0x135e62,0,lintel,end+.24,.84,.84,.17,0,0,Math.PI/4);
+        for(let i=-5;i<=5;i++){
+            const size=i===0?.5:.22;
+            put(box,0xffcb55,i*.46,lintel,end+(i===0?.37:.2),size,size,.12,0,0,Math.PI/4);
+        }
+        const surfaces=new Map([[trunk,bark],[roof,straw],[rock,terrain.rock],[volcano,terrain.volcano],[waterfall,terrain.cascade],[frond.geo,frond.mat],[trail,paintedTrail],[leaf,leaves],[spray,foam],[flame,glow],
             ...flora.shapes.map(shape=>[shape,flora.mat])]);
         for(const [group,parts] of [[approach,entranceBatches],[forest,courseBatches]])for(const [shape,instances] of parts){
             const mesh=new T.InstancedMesh(shape,surfaces.get(shape)||mat,instances.length);
@@ -301,24 +414,35 @@ export function createTempleScene(canvas) {
     ink.fillStyle=radial;ink.fillRect(0,0,64,64);shadow.material.map=new T.CanvasTexture(penumbra);
     shadow.rotation.x=-Math.PI/2;scene.add(shadow);
     const objects=new Map();
+    const timber=new T.CylinderGeometry(.49,.51,1,24);
+    function log(g,y,diameter,length){
+        const beam=piece(g,timber,0xffffff,0,y,0,diameter,length,diameter);
+        beam.material=bark;beam.rotation.z=Math.PI/2;
+        for(const side of [-1,1])for(const i of [-1,0,1]){
+            const radius=diameter+.028;
+            const x=side*(length*.385+i*.056);
+            const binding=piece(g,timber,i?0xedbb65:0x86341c,x,y,0,radius,.058,radius);
+            binding.rotation.z=Math.PI/2;
+        }
+    }
     function build(kind){
         const g=new T.Group();
         if(kind==='gem'){
-            const jewel=piece(g,gem,0xffbb3b,0,0,0,.65,.86,.65);
-            Object.assign(jewel.material,{roughness:.28,metalness:.24,flatShading:true});
-            jewel.material.emissive.setHex(0x71410a);
+            const crystal=jewel.clone();
+            crystal.scale.set(.58,.58,.58);
+            g.add(crystal);
         }else if(kind==='hurdle'){
-            piece(g,pole,0x775036,0,.29,0,.67,5.05,.67).rotation.z=Math.PI/2;
+            log(g,.29,.67,5.05);
+            for(const x of [-1.94,1.94]){
+                piece(g,box,0x144546,x,.31,.33,.33,.33,.036).rotation.z=Math.PI/4;
+                piece(g,box,0xffdf71,x,.31,.36,.21,.21,.038).rotation.z=Math.PI/4;
+            }
             piece(g,pole,0xbc9864,-1.05,.45,0,.20,.6,.20).rotation.z=.65;
         }else{
             const gate=kind==='gate',y=gate?1.46:.335;
             if(gate)for(const s of [-1,1])piece(g,pole,0x654936,s*.71,.92,0,.18,1.84,.18);
-            for(const dy of [-.15,.13]){
-                piece(g,pole,0x995c38,0,y+dy,0,.36,1.58,.36).rotation.z=Math.PI/2;
-                for(const side of [-1,1]){
-                    piece(g,pole,0xefc990,side*.59,y+dy,0,.38,.075,.38).rotation.z=Math.PI/2;
-                }
-            }
+            for(const dy of [-.15,.13]) log(g,y+dy,.36,1.58);
+            piece(g,box,0x153945,0,y,.15,.31,.31,.05).rotation.z=Math.PI/4;
             piece(g,box,0xe9b26b,0,y,.17,.18,.18,.04).rotation.z=Math.PI/4;
         }
         scene.add(g);return g;
@@ -329,7 +453,7 @@ export function createTempleScene(canvas) {
     const free={barrier:[],gate:[],gem:[],hurdle:[]};
     const shotPosition=new T.Vector3(),shotTarget=new T.Vector3(),shotDirection=new T.Vector3();
     let prevW=0,prevH=0,previousRatio=0;
-    return function draw(state,distance,p,entities,t,menu,chase,course){
+    return function draw(state,distance,p,entities,t,menu,chase,course,pickups){
         const w=canvas.clientWidth,h=canvas.clientHeight;
         if(!w || !h)return;
         sprayTime.value=t;
@@ -340,15 +464,28 @@ export function createTempleScene(canvas) {
         }
         const aspect=w/h, narrow=1-T.MathUtils.smoothstep(aspect,.65,1.12);
         const sway=Math.sin(t*.19)*.34;
-        camera.fov=57+11*narrow;
+        const lift=Math.min(1.5,Math.max(0,p.y));
+        const rush=state==='playing' ? T.MathUtils.smoothstep(p.speed,8,12) : 0;
+        camera.fov=56+10*narrow+3*rush+4*(p.grip||0);
         const verticalFov=T.MathUtils.degToRad(camera.fov);
-        const chaseDepth=Math.max(5.35,2.65/(Math.tan(verticalFov/2)*aspect));
+        const chaseDepth=Math.max(5.0,2.32/(Math.tan(verticalFov/2)*aspect));
         camera.setViewOffset(w,h,-w*menu*(.22-.18*narrow),h*menu*narrow*.24,w,h);
         const catchFocus=chase.stumble*(1-menu);
-        camera.position.set(T.MathUtils.lerp(p.x*.19,p.x+3.95,catchFocus)+(-1.25+sway*.45)*menu,
-            2.36-.79*menu-.55*catchFocus,
+        camera.position.set(T.MathUtils.lerp(p.x*.31,p.x+3.95,catchFocus)+(-1.25+sway*.45)*menu,
+            3.17+.24*lift-.17*p.crouch-.058*(p.land||0)-.79*menu-.75*catchFocus,
             T.MathUtils.lerp(T.MathUtils.lerp(chaseDepth,3.85+narrow*.7,menu),2.05,catchFocus));
-        camera.lookAt(p.x*(.16+.84*catchFocus),1.08-.47*catchFocus,-4.6+menu*3.7+5.36*catchFocus);
+        camera.lookAt(p.x*(.22+.78*catchFocus),.93+.23*lift-.47*catchFocus,-4.35+menu*3.7+5.11*catchFocus);
+        // Look diagonally across the grip. A centred camera would travel
+        // directly through the cable, especially under the crossbar.
+        if(p.riding || (state==='playing' && distance>course.cable.at-4 && distance<course.cable.end+12)){
+            const pan=T.MathUtils.smoothstep(distance,course.cable.at-4,course.cable.at+3)
+                *(1-T.MathUtils.smoothstep(distance,course.cable.end+6,course.cable.end+12));
+            const side=course.cable.lane>0 ? -1 : 1;
+            camera.position.x+=side*pan*(1.9-.7*narrow);
+            camera.position.y-=pan*.71;
+            camera.lookAt(p.x*.22,.93+.23*lift+.27*pan,-4.35+pan*1.75);
+        }
+        camera.rotateZ(-.024*(p.pivot?.lean||0)-.009*(p.lean||0));
         const opening=state==='intro';
         cave.visible=course===courses[0] && !chase.completedDistance && (opening || (state==='playing' && distance<20));
         if(cave.visible){
@@ -362,12 +499,18 @@ export function createTempleScene(canvas) {
             const follow=T.MathUtils.smoothstep(chase.intro,5.55,7.50);
             const trip=p.fallen+p.kneeling;
             camera.getWorldDirection(shotDirection).multiplyScalar(5).add(camera.position);
-            // Follow the walk from the entrance, then cut in beside the waking head.
+            // Track the walk, then cut in beside the waking head.
             shotPosition.set(-1.36-.30*trip,1.45,3.3+.8*narrow);
             shotPosition.lerp(shotTarget.set(-.50,1.02,chase.lead-.98),focus);
             camera.position.lerp(shotPosition,1-follow);
             shotTarget.set(.04+focus*1.40,.91-.44*trip*(1-focus),-.40+focus*(chase.lead+.41));
             camera.lookAt(shotDirection.lerp(shotTarget,1-follow));
+            // Open on the navigator before cutting to the stone at his feet.
+            if(chase.intro<2.15) {
+                const pull=chase.intro/2.15;
+                camera.position.set(-.32-.93*pull,1.57-.29*pull,-.79-.93*pull-.29*narrow);
+                camera.lookAt(0,1.49-.28*pull,-.04);
+            }
         }
         if(state==='playing' && p.impact){
             const fallShot=Math.sin(Math.PI*p.impact.phase)**2;
@@ -455,22 +598,32 @@ export function createTempleScene(canvas) {
         const bite=posePursuer(state,p,t,chase);
         const runnerPosition=poseRunner(state,strideDistance,p,t,menu,chase.stumble,bite,chase.hold,chase.intro);
         shadow.visible=!openSpan(course,distance) && !chase.failure;
-        shadow.position.set(runnerPosition.x,.018,.02+runnerPosition.z);shadow.scale.set(.37,.48,1);
-        for(const [e,obj] of objects)if(!entities.includes(e)){obj.visible=false;free[e.kind].push(obj);objects.delete(e);}
+        shadow.position.set(runnerPosition.x,.018,.02+runnerPosition.z);shadow.scale.set(.42+lift*.11,.66+lift*.09,1);
+        shadow.material.opacity=.49-lift*.19;
+        effects.begin();
+        for(const [e,obj] of objects)if(!entities.includes(e) || e.at-distance>55){obj.visible=false;free[e.kind].push(obj);objects.delete(e);}
         for(const e of entities){
+            if(e.at-distance>55) continue;
             let obj=objects.get(e);
             if(!obj){obj=free[e.kind].pop()||build(e.kind);objects.set(e,obj);}
-            obj.visible=true;place(obj,e.at,e.x,0);
+            obj.visible=e.kind!=='gate' || e.at-distance>-1.5;
+            place(obj,e.at,e.x,0);
             if(e.kind==='barrier'){
                 const topple=e.struckAt===undefined ? 0 : T.MathUtils.smoothstep(t-e.struckAt,0,.30);
                 obj.rotation.x=-1.55*topple;
                 obj.position.y=.18*topple;
             }
             if(e.kind==='gem'){
-                obj.rotation.y=t*2;
-                obj.position.y=e.height+Math.sin(t*3+e.at)*.08;
+                const scale=1-T.MathUtils.smoothstep(e.at-distance,17,28);
+                obj.visible=scale>0;
+                if(!obj.visible) continue;
+                obj.scale.setScalar(scale);
+                obj.rotation.y=t*1.7+e.at*.29;
+                obj.position.y=e.height+Math.sin(t*3+e.at*.55)*.035;
+                effects.jewel(obj.position,t*4+e.at,scale);
             }
         }
+        effects.finish(pickups,t);
         renderer.render(scene,camera);
     };
 }

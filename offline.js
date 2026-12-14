@@ -3,6 +3,7 @@ const retry = document.getElementById('offline-retry');
 const workerURL = new URL('./sw.js?v=36', import.meta.url).href;
 
 function showFailure() {
+    delete status.dataset.ready;
     status.textContent = 'Offline download incomplete.';
     retry.hidden = false;
 }
@@ -11,7 +12,10 @@ function verifyDownload(worker) {
     const channel = new MessageChannel();
     channel.port1.onmessage = ({data}) => {
         channel.port1.close();
-        if (data.ready) status.textContent = 'Ready to play offline';
+        if (data.ready) {
+            status.dataset.ready = '';
+            status.textContent = 'Ready offline';
+        }
         else showFailure();
     };
     worker.postMessage('prepare-offline', [channel.port2]);

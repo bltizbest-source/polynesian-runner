@@ -1,64 +1,163 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="theme-color" content="#264a3b"><title>Polynesian Runner</title>
-<link rel="icon" href="favicon.png" sizes="32x32"><link rel="icon" href="assets/temple-mark.svg" type="image/svg+xml" sizes="any"><link rel="apple-touch-icon" href="assets/apple-touch-icon.png"><link rel="manifest" href="manifest.json"><link rel="stylesheet" href="style.css?v=36">
+<meta name="theme-color" content="#052c36">
+<title>Polynesian Runner</title>
+<link rel="icon" href="favicon.png?v=39" sizes="32x32">
+<link rel="icon" href="assets/temple-mark.svg?v=39" type="image/svg+xml" sizes="any">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png?v=39">
+<link rel="manifest" href="manifest.json?v=39">
+<link rel="stylesheet" href="style.css?v=38">
 </head>
 <body data-state="start">
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <defs>
+    <linearGradient id="gold" x1="0" x2="0" y2="1">
+      <stop stop-color="#fff79a"/><stop offset=".45" stop-color="#ffce28"/><stop offset="1" stop-color="#fc8b09"/>
+    </linearGradient>
+    <symbol id="trophy" viewBox="0 0 32 32">
+      <path d="M8 7H3q0 10 9 10m12-10h5q0 10-9 10" fill="none" stroke="#ffbe29" stroke-width="3" stroke-linejoin="round"/>
+      <path fill="url(#gold)" d="M7 4h18c0 9-2 14-7.5 16v4l5 2v2h-13v-2l5-2v-4C9 18 7 13 7 4"/>
+      <path fill="#fff7a9" d="M7 3h18v2H7zm3 4h2c0 5 .6 7 2 9-2.4-1-4-5-4-9"/>
+      <path fill="#df780a" d="m17 7 1.2 2.6 2.9.4-2.1 2 .5 2.9-2.5-1.4-2.5 1.4.5-2.9-2.1-2 2.9-.4z"/>
+    </symbol>
+    <symbol id="gem" viewBox="0 0 24 28">
+      <path fill="url(#gold)" stroke="#fff4a5" stroke-width="1.5" d="M12 2 22 13 12 26 2 13Z"/>
+      <path fill="#fff5ac" d="M12 2 9 13H2Z"/><path fill="#ffe34e" d="M12 2 9 13h7Z"/>
+      <path fill="#ff9514" d="m12 26 4-13h6Z"/><path fill="#fff" d="m9 8 1 4 5 1-5 1-1 4-1-4-4-1 4-1Z"/>
+    </symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
+    <symbol id="speaker" viewBox="0 0 24 24">
+      <path d="M2 9q0-1 1-1h3l5-4q1-.7 1 .7v14.6q0 1.4-1 .7l-5-4H3q-1 0-1-1z"/>
+      <path d="M15.5 8.3q3 3.7 0 7.4M18.7 5q6.1 7 0 14" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="silent" viewBox="0 0 24 24">
+      <path d="M2 9q0-1 1-1h3l5-4q1-.7 1 .7v14.6q0 1.4-1 .7l-5-4H3q-1 0-1-1z"/>
+      <path d="m16 9 6 6m0-6-6 6" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="play" viewBox="0 0 24 24"><path d="M4.5 3.8Q4.5.9 7 2.4l14 8q2.5 1.6 0 3.2l-14 8Q4.5 23 4.5 20Z"/></symbol>
+    <symbol id="pause-mark" viewBox="0 0 24 24"><rect x="4" y="3" width="6" height="18" rx="1.5"/><rect x="14" y="3" width="6" height="18" rx="1.5"/></symbol>
+    <symbol id="flag" viewBox="0 0 24 24"><path d="M4 2h2v1c4-4 7 4 15 0v11c-6 4-10-4-15 0v8H4Z"/></symbol>
+    <symbol id="go" viewBox="0 0 24 24"><path d="M12 21V4m-8 8 8-8 8 8" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
+  </defs>
+</svg>
 <div class="stage">
-  <canvas id="world" aria-label="A winding three-lane course with obstacles, gems and a zipline"></canvas>
+  <canvas id="world" aria-label="A three-lane island course with turns, obstacles, gems and ziplines"></canvas>
 </div>
-<aside class="hud" aria-label="Run statistics">
-  <div class="stats"><span id="lead-hud" hidden>Lead <b id="lead">5 m</b></span><span id="live" hidden>Score <b id="score">0</b></span><span><span id="best-label">Best</span> <b id="best">0</b></span></div>
-  <span id="route-hud" hidden></span>
-  <span id="hit" role="status" hidden>Hit · −10 m</span>
-</aside>
-<div class="overlay">
-<header>
-  <div class="brand"><img src="assets/temple-mark.svg" width="44" height="44" alt=""><span>POLYNESIAN<br>RUNNER</span></div>
-    <button id="help" aria-haspopup="dialog"><span aria-hidden="true">?</span> How to play</button>
-</header>
-<main id="menu">
-    <div class="course"><i aria-hidden="true"></i> <span id="course-name">Lagoon Coast</span></div>
-    <h1 id="title">Temple<br><em>Passage</em></h1>
-    <p id="description">Swipe at corners, jump the broken trail and catch ziplines across six islands.</p>
-    <label id="level-choice" hidden>Start in <select id="level-select"></select></label>
-    <div class="actions"><button id="start" disabled><span class="play-icon" aria-hidden="true"></span><span id="start-label">Loading…</span></button>
-    <button id="home" hidden>Main menu</button></div>
-    <div class="offline-state"><span id="offline-status" role="status"></span>
-      <button id="offline-retry" type="button" hidden>Retry download</button></div>
+<div id="menu">
+  <picture class="cover">
+    <source media="(max-aspect-ratio: 9/10)" srcset="assets/island-chase-portrait.webp">
+    <img src="assets/island-chase.webp" fetchpriority="high" alt="">
+  </picture>
+  <header>
+    <div class="record glass">
+      <svg aria-hidden="true"><use href="#trophy"/></svg>
+      <span id="best-label">Best</span> <b id="best">0</b>
+    </div>
+    <button class="sound glass" type="button" aria-label="Sound" aria-pressed="true"><svg aria-hidden="true"><use href="#speaker"/></svg></button>
+    <button id="help" class="glass" aria-haspopup="dialog" aria-label="How to play"><span aria-hidden="true">?</span><span>How to play</span></button>
+  </header>
+  <main>
+    <h1><img src="assets/runner-title.webp" fetchpriority="high" alt="Polynesian Runner"></h1>
+    <div class="launch">
+      <div class="course glass" role="group" aria-label="Starting island">
+        <button id="prev" aria-label="Previous island"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
+        <label class="destination">
+          <span aria-live="polite" aria-atomic="true"><span id="island">Island 1 · Sāmoa</span><strong id="course-name">Lagoon Coast</strong></span>
+          <select id="level-select" aria-label="Choose starting island"></select>
+        </label>
+        <button id="next" aria-label="Next island"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
+      </div>
+      <button class="primary" id="start" disabled><svg aria-hidden="true"><use href="#play"/></svg><span id="start-label">Loading…</span></button>
+      <p id="description" role="alert" hidden></p>
+    </div>
   </main>
-<footer><span class="control-label">Controls</span><div class="keys"><span><kbd>←</kbd><kbd>→</kbd> Move / turn</span><span><kbd>Space</kbd> Jump</span><span><kbd>↓</kbd> Duck</span></div><div class="touch">Swipe ← → to move or turn · ↑ jump · ↓ slide</div></footer>
-<button id="skip" hidden>Skip intro</button>
+  <footer>
+    <div class="keys">
+      <span><kbd>←</kbd><kbd>→</kbd> Move / turn</span>
+      <span><kbd>Space</kbd> Jump</span>
+      <span><kbd>↓</kbd> Slide</span>
+    </div>
+    <span class="touch">Swipe to move, jump or slide</span>
+    <div class="offline-state"><span id="offline-status" role="status"></span><button id="offline-retry" type="button" hidden>Retry</button></div>
+  </footer>
 </div>
-<dialog id="guide" aria-labelledby="guide-title">
-  <form method="dialog"><div class="guide-top"><img src="assets/temple-mark.svg" width="38" height="38" alt=""><button class="close" aria-label="Close controls">×</button></div>
-    <h2 id="guide-title">How to play</h2><p>You start 5 metres ahead of the ridgeback. Gain 1 metre of lead for every 16 metres of clean running. When you fall, the ridgeback gains 10 metres while you get back up. If it reaches you first, the run ends. Earn 1 point per metre, 1 per obstacle passed, and 10 per gem. Follow the high gems as you jump and the low gems as you duck.</p>
-    <p>At a turn sign, swipe in the direction of the arrow before you reach the 90° corner. Elsewhere, swipe sideways to switch lanes. Follow raised gems across breaks in the trail. At a zipline, line up with the grip and jump to cross the ravine. Run through each arch to enter the next level. Your score and lead carry over. After the sixth level, the route circles back to Sāmoa.</p>
-    <dl><div><dt>Move or turn</dt><dd>← / → or swipe sideways</dd></div><div><dt>Jump</dt><dd>Space / ↑ or swipe up<br><small>Jump again in the air to go higher.</small></dd></div><div><dt>Duck</dt><dd>Hold ↓ or swipe down</dd></div></dl>
-    <button class="done">Got it</button>
+
+<aside class="hud" aria-label="Run statistics">
+  <div class="tally glass">
+    <div><span>Score</span> <b id="score">0</b></div>
+    <div><svg aria-label="Gems"><use href="#gem"/></svg><b id="gems">0</b><b id="combo" hidden></b></div>
+  </div>
+  <div class="progress glass">
+    <div><span id="route-name"></span><span id="remaining"></span><svg aria-hidden="true"><use href="#flag"/></svg></div>
+    <div class="track"><i id="travel"></i></div>
+  </div>
+  <div id="lead-hud" class="glass"><div>Lead <b id="lead">5 m</b></div><div class="track"><i id="safety"></i></div></div>
+  <div class="callout">
+    <span id="hit" hidden>Hit! −10 m</span>
+    <div id="route-hud" hidden><svg aria-hidden="true"><use href="#go"/></svg><span id="cue"></span></div>
+  </div>
+</aside>
+<button id="pause" class="glass" aria-label="Pause" title="Pause (Esc)" hidden><svg aria-hidden="true"><use href="#pause-mark"/></svg></button>
+<button id="skip" class="glass" hidden>Skip intro <svg aria-hidden="true"><use href="#arrow"/></svg></button>
+
+<dialog id="break" aria-labelledby="break-title" class="sheet">
+  <div class="dialog-head">
+    <span id="run-island"></span>
+    <button class="sound glass" type="button" aria-label="Sound" aria-pressed="true"><svg aria-hidden="true"><use href="#speaker"/></svg></button>
+  </div>
+  <h2 id="break-title">Paused</h2>
+  <div class="run-data">
+    <div>Score<strong id="final-score"></strong></div>
+    <div>Distance<strong id="final-distance"></strong></div>
+    <div>Gems<strong id="final-gems"></strong></div>
+  </div>
+  <p class="summary"><svg aria-hidden="true"><use href="#trophy"/></svg><span id="record-line"></span></p>
+  <p id="tip"></p>
+  <button class="primary" id="continue"><svg aria-hidden="true"><use href="#play"/></svg><span>Resume</span></button>
+  <button id="home" class="secondary">Main menu</button>
+</dialog>
+
+<dialog id="guide" aria-labelledby="guide-title" class="sheet">
+  <form method="dialog">
+    <div class="dialog-head"><h2 id="guide-title">How to play</h2><button class="glass close" aria-label="Close controls">×</button></div>
+    <p>Stay ahead of the ridgeback across six islands. Run through the arch to reach the next one.</p>
+    <dl>
+      <div><dt>Move / turn</dt><dd>← → or swipe sideways. Follow the arrow at corners.</dd></div>
+      <div><dt>Jump</dt><dd>Space, ↑ or swipe up. Jump again in midair to go higher.</dd></div>
+      <div><dt>Slide</dt><dd>Hold ↓ or swipe down to duck under a gate.</dd></div>
+      <div><dt>Zipline</dt><dd>Get in the indicated lane, then jump to grab the handle.</dd></div>
+      <div><dt>Pause</dt><dd>Press Esc or tap the pause button.</dd></div>
+    </dl>
+    <p>Start 5 m ahead. Every 16 m of clean running adds 1 m to your lead. A hit costs 10 m. If the ridgeback catches you or you fall in the water, the run ends.</p>
+    <p>Earn 1 point per metre and per obstacle passed. Gems start at 10 points. Collect 5 in a row to double their value and 10 to triple it. A miss or hit resets the streak.</p>
+    <button class="primary">Got it</button>
   </form>
 </dialog>
-<script type="module" src="./offline.js"></script>
 <script type="module">
 const guide = document.getElementById('guide');
 document.getElementById('help').addEventListener('click', () => guide.showModal());
 try {
     const {fitGameScreen} = await import('./viewport.js?v=35');
     fitGameScreen();
-    const {initializeGame} = await import('./game.js?v=37');
+    const {initializeGame} = await import('./game.js?v=39');
     await initializeGame();
+    import('./offline.js').catch(() => { document.getElementById('offline-status').textContent = 'Offline play unavailable'; });
 } catch (error) {
     console.error('Game startup failed', error);
-    document.getElementById('description').textContent = 'The game couldn’t load. Check your connection and try again.';
+    const notice = document.getElementById('description');
+    notice.textContent = 'The game couldn’t load. Check your connection and try again.';
+    notice.hidden = false;
     const retry = document.createElement('button');
-    retry.id = 'start';
+    retry.className = 'primary';
     retry.textContent = 'Try again';
     retry.addEventListener('click', () => location.reload());
     document.getElementById('start').replaceWith(retry);
 }
 </script>
-</body></html>
+</body>
+</html>

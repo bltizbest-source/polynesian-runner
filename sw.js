@@ -1,10 +1,28 @@
-const CACHE = 'polynesian-runner-v37';
-const urls = ['./index.html','./offline.js','./style.css?v=36','./scene.js?v=35','./navigator.js','./character-material.js','./assets/ridgeback-hide.webp','./assets/ridgeback-horn.webp','./assets/navigator-mantle.webp','./assets/navigator-sash.webp','./assets/navigator-face.webp','./assets/island-flora.webp','./island-art.js?v=35','./assets/trail-wash.webp','./assets/island-horizon.webp','./courses.js','./motion.js','./viewport.js?v=35','./water.js','./cave.js','./temple.js?v=35','./runner.js','./pursuer.js','./vendor/three.module.min.js',
-    './game.js?v=37','./manifest.json','./favicon.png','./assets/temple-mark.svg','./assets/apple-touch-icon.png',
-    './assets/icon-192.png','./assets/icon-512.png','./assets/runner-poses.webp','./assets/ridgeback-poses.webp',
-    './assets/runner-actions.webp','./assets/runner-zip.webp','./assets/ridgeback-grab.webp'];
+const CACHE = 'polynesian-runner-v44';
+const urls = [
+    './runner-details.js','./effects.js','./sound.js','./guidance.js','./assets/island-chase.webp','./assets/island-chase-portrait.webp',
+    './assets/runner-title.webp','./assets/barlow.woff2','./assets/nunito.woff2',
+    './index.html','./offline.js','./style.css?v=38','./scene.js?v=39','./navigator.js','./character-material.js',
+    './assets/ridgeback-hide.webp','./assets/ridgeback-horn.webp','./assets/navigator-mantle.webp',
+    './assets/navigator-sash.webp','./navigator-paint.js','./assets/island-flora.webp',
+    './island-art.js?v=39','./assets/causeway.webp','./favicon.ico','./assets/island-horizon.webp',
+    './courses.js','./motion.js','./viewport.js?v=35','./water.js','./cave.js',
+    './temple.js?v=39','./runner.js','./pursuer.js','./vendor/three.module.min.js',
+    './game.js?v=39','./manifest.json?v=39','./favicon.png?v=39','./assets/temple-mark.svg?v=39','./assets/apple-touch-icon.png?v=39',
+    './assets/icon-192.png?v=39','./assets/icon-512.png?v=39','./assets/runner-poses.webp','./assets/ridgeback-poses.webp',
+    './assets/runner-actions.webp','./assets/runner-zip.webp','./assets/ridgeback-grab.webp'
+];
+
+// Keep the first launch responsive on servers with a small connection queue.
+// The install only activates once every batch has completed.
+async function saveAssets(cache, paths) {
+    for (let i=0; i<paths.length; i+=4) {
+        const batch=paths.slice(i,i+4).map(url=>new Request(url,{cache:'reload'}));
+        await cache.addAll(batch);
+    }
+}
 self.addEventListener('install', event => {
-    event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(urls.map(url=>new Request(url,{cache:'reload'})))).then(() => self.skipWaiting()));
+    event.waitUntil(caches.open(CACHE).then(cache=>saveAssets(cache,urls)).then(()=>self.skipWaiting()));
 });
 self.addEventListener('activate', event => {
     event.waitUntil(caches.keys().then(keys => Promise.all(keys
@@ -22,7 +40,7 @@ self.addEventListener('message', event => {
             const cache = await caches.open(CACHE);
             const saved = new Set((await cache.keys()).map(request => request.url));
             const missing = [...assetURLs].filter(url => !saved.has(url));
-            if (missing.length) await cache.addAll(missing.map(url => new Request(url, {cache:'reload'})));
+            if (missing.length) await saveAssets(cache,missing);
             event.ports[0].postMessage({ready:true});
         } catch {
             event.ports[0].postMessage({ready:false});

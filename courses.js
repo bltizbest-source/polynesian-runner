@@ -1,21 +1,31 @@
+import {turnRadius} from './motion.js';
+import {jumpSpeed,gravity} from './guidance.js';
+export const laneWidth=1.55;
+
 // Each turn is [distance along the centerline, quarter-turn direction].
 export const courses = [
-    {name:'Lagoon Coast', island:'Sāmoa', length:148, speed:0, fog:0xafdacc, water:0x39a7aa,
+    {name:'Lagoon Coast',switches:[[18,-1],[41,0],[114,-1],[126,0]],
+         island:'Sāmoa', length:148, speed:0, fog:0xafdacc, water:0x39a7aa,
         stone:[0xbb9b6b,0xc3a77a,0xbba077,0xcfb68a], turns:[[36,1],[109,-1]],
         gaps:[14,62,132], jumps:[49], cable:{at:71,end:93,lane:0}, obstacles:[[24,0,'barrier'],[122,-1,'gate'],[143,1,'barrier']]},
-    {name:'Lava Ridge', island:'Hawaiʻi', length:174, speed:.8, fog:0xd4ad99, water:0x44363d,
+    {name:'Lava Ridge',switches:[[45,-1],[59,0],[72,1],[134,0]],
+         island:'Hawaiʻi', length:174, speed:.8, fog:0xd4ad99, water:0x44363d,
         stone:[0x615455,0x766668,0x685a59,0x594e54], turns:[[38,-1],[128,1]],
         gaps:[17,67,153], jumps:[54,141], cable:{at:86,end:112,lane:1}, obstacles:[[27,1,'barrier'],[77,-1,'gate'],[165,0,'barrier']]},
-    {name:'Fern Valley', island:'Aotearoa', length:196, speed:1.5, fog:0x9cbeb6, water:0x325851,
+    {name:'Fern Valley',switches:[[20,-1],[44,0],[95,-1],[155,0]],
+         island:'Aotearoa', length:196, speed:1.5, fog:0x9cbeb6, water:0x325851,
         stone:[0x74826d,0x768675,0x617865,0x849684], turns:[[38,1],[88,-1],[166,1]],
         gaps:[16,74,148,184], jumps:[58], cable:{at:106,end:136,lane:-1}, obstacles:[[27,-1,'gate'],[140,1,'barrier'],[194,0,'gate']]},
-    {name:'Blowhole Cliffs', island:'Tonga', length:210, speed:1.7, fog:0xa7d4d4, water:0x217689,
+    {name:'Blowhole Cliffs',switches:[[19,-1],[42,0],[64,1],[122,0],[148,-1],[173,0]],
+         island:'Tonga', length:210, speed:1.7, fog:0xa7d4d4, water:0x217689,
         stone:[0xad9d8b,0xbfaf99,0xa59482,0xcdbca4], turns:[[36,-1],[117,1],[167,-1]],
         gaps:[15,60,143,195], jumps:[130,182], cable:{at:76,end:100,lane:1}, obstacles:[[24,0,'barrier'],[68,-1,'gate'],[155,1,'gate']]},
-    {name:'Crater Grasslands', island:'Rapa Nui', length:226, speed:1.9, fog:0xc5c9a2, water:0x828147,
+    {name:'Crater Grasslands',switches:[[45,1],[61,0],[98,-1],[129,0],[185,-1],[208,0]],
+         island:'Rapa Nui', length:226, speed:1.9, fog:0xc5c9a2, water:0x828147,
         stone:[0xa48261,0xad906c,0xb29a77,0x977957], turns:[[39,1],[92,-1],[180,1]],
         gaps:[16,70,122,201], jumps:[55,106,215], cable:{at:138,end:165,lane:0}, obstacles:[[27,1,'barrier'],[80,-1,'gate'],[191,0,'barrier']]},
-    {name:'Waterfall Pass', island:'Tahiti', length:244, speed:2.1, fog:0xabc9be, water:0x2d555b,
+    {name:'Waterfall Pass',switches:[[46,1],[63,0],[75,-1],[150,0],[174,1],[219,0]],
+         island:'Tahiti', length:244, speed:2.1, fog:0xabc9be, water:0x2d555b,
         stone:[0x586262,0x65706b,0x525c5b,0x708078], turns:[[39,-1],[132,1],[169,-1],[214,1]],
         gaps:[16,71,145,198,233], jumps:[57,184], cable:{at:88,end:119,lane:-1}, obstacles:[[27,-1,'gate'],[80,1,'barrier'],[156,0,'gate'],[225,1,'barrier']]}
 ];
@@ -24,7 +34,7 @@ export function trackPoint(course, distance, laneX=0) {
     let x=0, z=0, heading=0, previous=0;
     // Offset lanes meet on the diagonal of the square junction. This keeps
     // each lane continuous through its own right-angle pivot.
-    const halfWidth=2.75;
+    const halfWidth=turnRadius;
     let shear=0;
     for(const [at,direction] of course.turns){
         const delta=distance-at;
@@ -61,20 +71,24 @@ export function runnerPoint(course, distance, missedTurn, laneX=0) {
     return p;
 }
 
-// Orbit the camera about the athlete, including in either outside lane.
+// A quarter circle joins the incoming and outgoing lane tangents. Orbit
+// the camera around the athlete so it doesn't swing across a side lane.
 export function viewPoint(course,distance,chase,player){
-    const p=runnerPoint(course,distance,chase.missedTurn,player.x);
-    if(player.pivot){
-        const angle=p.heading+player.pivot.viewOffset;
-        p.x+=player.x*(Math.cos(p.heading)-Math.cos(angle));
-        p.z+=player.x*(Math.sin(p.heading)-Math.sin(angle));
-        p.heading=angle;
-        if(player.cornerShift){
-            p.x+=player.cornerShift.x*player.pivot.correction;
-            p.z+=player.cornerShift.z*player.pivot.correction;
-        }
+    const {pivot,corner,x}=player;
+    if(!pivot) return runnerPoint(course,distance,chase.missedTurn,x);
+    const at=corner[0], a=trackPoint(course,at-turnRadius,x);
+    const b=trackPoint(course,at+turnRadius,x), joint=trackPoint(course,at,x);
+    const theta=pivot.phase*Math.PI/2, s=Math.sin(theta), c=1-Math.cos(theta);
+    const heading=a.heading+pivot.angle;
+    const straight=runnerPoint(course,distance,Math.min(at,distance),x);
+    const position={heading};
+    for(const [key,right,side] of [['x',Math.cos(a.heading),Math.cos(heading)],
+                                   ['z',Math.sin(a.heading),Math.sin(heading)]]){
+        const arc=a[key]+(joint[key]-a[key])*s+(b[key]-joint[key])*c;
+        const start=straight[key]+x*right;
+        position[key]=start+(arc-start)*pivot.blend-x*side;
     }
-    return p;
+    return position;
 }
 
 // Express the next course in the outgoing trail's coordinate system.
@@ -87,32 +101,77 @@ export function routePoint(course, distance, laneX=0) {
     return {x:end.x+cs*p.x-sn*p.z,z:end.z+sn*p.x+cs*p.z,heading:end.heading+p.heading,shear:p.shear};
 }
 
-export function courseItems(course){
-    const items=[];
-    for(const [at,lane,kind] of [...course.obstacles,...course.jumps.map(at=>[at,0,'hurdle'])]){
-        const x=lane*1.55, move=kind==='gate'?'duck':'jump';
-        for(const offset of [-9,-5])items.push({kind:'gem',at:at+offset,x,height:1.12,move:'run'});
-        items.push({kind,at,x});
-        for(const offset of [-1.8,1.8])items.push({kind:'gem',at:at+offset,x,height:move==='duck'?.55:1.85,move});
+// Each island has one continuous line. A switch marks the middle of the
+// clear space for a sidestep. Enter and leave every island in the centre.
+export function trailLane(course, at) {
+    let lane=0;
+    for(const [change,to] of course.switches){
+        if(change>at) break;
+        lane=to;
     }
-    const {cable}=course, x=cable.lane*1.55;
-    for(const at of course.gaps){
-        items.push({kind:'gem',at:at-6,x:0,height:1.12,move:'run'});
-        for(const offset of [-1,1])items.push({kind:'gem',at:at+offset,x:0,height:1.92,move:'jump'});
-        items.push({kind:'gem',at:at+4.5,x:0,height:1.12,move:'run'});
+    return lane;
+}
+
+export function courseItems(course) {
+    const {cable,turns}=course;
+    const obstacles=[...course.obstacles,...course.jumps.map(at=>[at,0,'hurdle'])]
+        .map(([at,lane,kind])=>({kind,at,x:lane*laneWidth}));
+    const gems=[];
+    function add(at,height,move) {
+        gems.push({kind:'gem',at,x:trailLane(course,at)*laneWidth,height,move});
     }
-    for(const [start] of course.turns){
-        for(const offset of [-2,2,6])items.push({kind:'gem',at:start+offset,x:0,height:1.12,move:'run'});
+
+    // Sample the chest's ballistic arc around its apex. The spacing grows
+    // with the course speed so the takeoff rhythm stays the same.
+    const waist=.88;
+    function arc(at) {
+        const speed=8+course.speed+at/160;
+        for(const t of [-.348,0,.348]){
+            add(at+t*speed,waist+jumpSpeed**2/(2*gravity)-gravity*t*t/2,'jump');
+        }
     }
-    for(const offset of [-9,-5])items.push({kind:'gem',at:cable.at+offset,x,height:1.12,move:'run'});
-    items.push({kind:'gem',at:cable.at,x,height:1.95,move:'jump'});
-    for(let at=cable.at+4;at<cable.end-1;at+=4)
-        items.push({kind:'gem',at,x,height:cableHeight(cable,at)-.9,move:'ride'});
-    // Keep approach markers clear of hazards and of the airborne gem arcs.
-    const placed=items.filter(e=>e.kind!=='gem' || e.move!=='run');
-    for(const e of items.filter(e=>e.kind==='gem' && e.move==='run')){
-        if(!openSpan(course,e.at) && !placed.some(other=>Math.abs(other.at-e.at)<1.6 &&
-            (other.x===e.x || other.kind==='hurdle')))placed.push(e);
+    for(const at of course.gaps) arc(at);
+    for(const {kind,at,x} of obstacles) {
+        if(kind==='hurdle' || (kind==='barrier' && trailLane(course,at)*laneWidth===x)) arc(at);
+        if(kind==='gate' && trailLane(course,at)*laneWidth===x) {
+            for(const offset of [-1.28,1.28]) add(at+offset,.46,'duck');
+        }
     }
-    return placed.sort((a,b)=>a.at-b.at);
+    add(cable.at,2.07,'jump');
+    const count=Math.round((cable.end-cable.at)/3.3);
+    for(let i=1;i<count;i++){
+        const at=cable.at+(cable.end-cable.at)*i/count;
+        add(at,cableHeight(cable,at)-1.04,'ride');
+    }
+
+    // Reserve the special moves first, then fit evenly spaced strings of
+    // ground gems between them. Never ask for two inputs on the same step.
+    const clearances=[
+        ...course.switches.map(([at])=>[at-2.45,at+2.45]),
+        ...turns.map(([at])=>[at-2.85,at+2.85]),
+        [cable.at-4.4,cable.end+3.3],
+        ...gems.map(({at,move})=>[at-(move==='jump'?2.65:2.3),at+(move==='jump'?2.65:2.3)])
+    ].sort((a,b)=>a[0]-b[0]);
+    let start=3.5;
+    for(const [from,to] of [...clearances,[course.length-2,course.length]]){
+        const length=Math.min(course.length-2,from)-start;
+        if(length>=0){
+            const intervals=Math.floor(length/2.55);
+            if(!intervals) add(start+length/2,waist,'run');
+            else for(let i=0;i<=intervals;i++) add(start+length*i/intervals,waist,'run');
+        }
+        start=Math.max(start,to);
+    }
+    return [...obstacles,...gems].sort((a,b)=>a.at-b.at);
+}
+
+// Check the volume swept by the runner, including the reach of the torso.
+// A low gate still rewards sliding, and a cable gem requires the grip.
+export function collectsGem(gem,player) {
+    if(Math.abs(player.x-gem.x)>.62) return false;
+    if(gem.move==='ride') return player.riding;
+    if(gem.move==='duck') return player.crouch>.52;
+    if(gem.move==='jump' && gem.height>1.55 && player.y<.14) return false;
+    const chest=player.y+.93-.48*player.crouch;
+    return Math.abs(chest-gem.height)<=.89;
 }

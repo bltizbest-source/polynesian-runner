@@ -1,13 +1,14 @@
 import * as T from './vendor/three.module.min.js';
 import {paintedMaterial} from './character-material.js';
+import {lightCharacter,sashTail} from './runner-details.js';
 import {createNavigatorHead} from './navigator.js';
-import {ease,impactPose,footPath,runStride,walkStride,stridePhase} from './motion.js';
+import {ease,impactPose,footPath,sprintStep,runStride,walkStride,stridePhase} from './motion.js';
 
 // The character faces -Z. Profiles describe elliptical cross-sections in metres.
 export function createRunner(scene) {
     const root = new T.Group();
     scene.add(root);
-    const skin = 0xb97755, band = 0xe2b568;
+    const skin = 0xba704c, band = 0xffbe47;
     const sphere = new T.SphereGeometry(1, 18, 14);
     const materials = new Map();
     function material(color) {
@@ -69,8 +70,8 @@ export function createRunner(scene) {
         surface.frustumCulled=false;surface.castShadow=true;anchor.add(surface);
         return {anchor,bend};
     }
-    const hips=joint(root),spine=joint(hips),neck=joint(spine,0,.61,-.018);
-    neck.scale.setScalar(1.075);
+    const hips=joint(root),spine=joint(hips),neck=joint(spine,0,.585,-.041);
+    neck.scale.set(1.17,1.10,1.14);
     const armorGrip=joint(spine,-.12,.439,.202),gripPosition=new T.Vector3();
     // Wraparound woven panels share a small local texture. The larger bands
     // stay legible from the chase camera; the fine fibre shows in the menu.
@@ -99,9 +100,14 @@ export function createRunner(scene) {
         const map=new T.CanvasTexture(tile);map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;
         return new T.MeshStandardMaterial({map,roughness:.91,side:T.DoubleSide});
     }
-    const coir=weave('#73503e','#ae8056','#e9cb9b');
+    const coir=weave('#4e3022','#ac6640','#ffd380');
+    const teal=weave('#063f46','#176069','#ffa72b');
+    const ink=weave('#352932','#b46a48','#271e28');
+    const gold=material(band);
+    gold.roughness=.32;gold.metalness=.28;
     const mantle=paintedMaterial('navigator-mantle',.91);mantle.side=T.DoubleSide;
     const sash=paintedMaterial('navigator-sash',.88);sash.side=T.DoubleSide;
+    sash.color.setRGB(1.65,1.06,.83);
     // Bias-cut fabric follows the back surface from shoulder to opposite hip.
     function panel(parent,rows,mat){
         const vertices=[],uv=[],indices=[];
@@ -144,37 +150,33 @@ export function createRunner(scene) {
         const obj=new T.Mesh(flat,mat);
         obj.castShadow=true;parent.add(obj);return obj;
     }
-    const tunic=garment(spine,[[-.028,.192,.172],[.07,.187,.158],[.17,.18,.148],
-        [.27,.205,.157],[.35,.232,.173],[.408,.246,.179],[.449,.252,.176],
-        [.48,.25,.165]],mantle);
-    // Let the collar rise under the shoulder sash and dip below the bare arm.
-    const edge=tunic.geometry.attributes.position;
-    for(let i=0;i<edge.count;i++){
-        const x=edge.getX(i),y=edge.getY(i);
-        const w=T.MathUtils.smoothstep(y,.28,.48);
-        edge.setY(i,y-w*(.045+.073*x/.25));
-    }
-    shellClasp(-.086,.385,-.202,-1);
-    const wrap=garment(hips,[[-.244,.244,.206],[-.20,.24,.201],[-.10,.221,.182],
-        [.016,.198,.173],[.08,.181,.153]],mantle);
-    const hem=wrap.geometry.attributes.position;
-    for(let i=0;i<hem.count;i++){
-        const x=hem.getX(i),y=hem.getY(i),z=hem.getZ(i),a=Math.atan2(z,x);
-        const weight=T.MathUtils.smoothstep(-y,.01,.244);
-        hem.setXYZ(i,x*(1+.027*weight*Math.cos(8*a)),
-            y-weight*(.046+.040*Math.sin(a+.64)+.012*Math.cos(3*a)),z*(1+.025*weight*Math.cos(8*a)));
-    }
-    garment(hips,[[-.015,.201,.179],[.038,.198,.173],[.088,.19,.159]],sash);
-    panel(spine,[[.13,.06,-.163,.064,.024],[.04,.21,-.168,.081,.03],[-.064,.34,-.193,.088,.03],
-        [-.128,.443,-.195,.084,.025],[-.158,.51,-.149,.074,.025],[-.168,.548,-.086,.068,.018],
+    garment(spine,[[-.038,.198,.176],[.06,.193,.167],[.15,.181,.156],
+        [.24,.204,.164],[.33,.245,.177],[.417,.267,.188],[.47,.263,.179],
+        [.497,.249,.164],[.520,.22,.141]],teal);
+    garment(spine,[[.512,.227,.153],[.524,.204,.137]],gold);
+    const wrap=garment(hips,[[-.136,.188,.122],[-.094,.219,.162],[-.02,.205,.176],
+        [.016,.198,.173],[.08,.181,.153]],teal);
+    // Fit a separate short to each thigh. Wide bands remain readable at
+    // chase distance and don't pass through the legs as the knees rise.
+    garment(hips,[[-.045,.221,.188],[.021,.217,.192],[.09,.20,.176]],sash);
+    garment(hips,[[-.052,.224,.19],[-.036,.224,.19]],gold);
+    garment(hips,[[.077,.203,.18],[.094,.203,.18]],gold);
+    panel(spine,[[.13,.06,-.163,.064,.024],[.04,.21,-.192,.081,.03],[-.064,.34,-.193,.088,.03],
+        [-.128,.443,-.202,.10,.026],[-.158,.51,-.149,.074,.025],[-.168,.548,-.086,.068,.018],
         [-.168,.557,0,.068,.018],[-.168,.542,.083,.072,.020],[-.155,.506,.142,.077,.025],
-        [-.14,.46,.179,.088,.031],[-.084,.36,.19,.093,.034],[-.025,.25,.178,.087,.036],
+        [-.14,.46,.185,.104,.031],[-.084,.36,.195,.11,.036],[-.025,.25,.186,.104,.046],
         [.064,.139,.16,.081,.035],[.122,.056,.153,.069,.028],[.135,.018,.146,.06,.02]],sash);
-    const tails=joint(hips,.117,.052,.152);
-    panel(tails,[[0,0,.005,.074,.012],[.022,-.10,.033,.095,.018],[.028,-.23,.074,.104,.012],
-        [.011,-.34,.115,.094,.017],[-.022,-.455,.139,.069,.038]],sash);
-    shellClasp(-.12,.416,.195,1);
-
+    const tails=joint(hips,.182,.034,.139);
+    oval(tails,0xba2816,.008,0,.018,.087,.067,.074);
+    oval(tails,band,.01,.006,.023,.032,.072,.077).rotation.z=-.31;
+    const pennant=sashTail(tails,sash,.76,.093,1);
+    const ribbon=sashTail(tails,sash,.49,.060,-.36);
+    shellClasp(-.12,.416,.213,1);
+    shellClasp(-.084,.38,-.213,-1);
+    // A faceted clasp picks up the same colour as the trail inlay.
+    const brooch=mesh(spine,new T.OctahedronGeometry(.052),0x24e5cb);
+    brooch.position.set(-.11,.414,.226);
+    brooch.scale.set(.74,1,.45);
     // The flask sits behind the opposite hip, clear of the swinging hand.
     const flask=joint(hips,-.158,.012,.126);
     flask.rotation.z=-.22;
@@ -187,11 +189,19 @@ export function createRunner(scene) {
         return mesh(parent,new T.TubeGeometry(path,16,radius,5,false),color);
     }
     cord(flask,[[-.036,-.036,.015],[-.050,.026,.004],[0,.061,-.013],[.04,.018,.013],[.039,-.052,.032]],.006,0xd5ae78);
-    cord(spine,[[-.075,.561,-.045],[-.073,.532,-.111],[0,.477,-.164],[.085,.526,-.111],[.078,.56,-.04]],.005,0x765037);
+    const necklace=[[-.054,.586,.004],[-.078,.568,-.049],[-.091,.542,-.112],[-.064,.501,-.166],
+        [0,.466,-.188],[.064,.501,-.166],[.091,.542,-.112],[.078,.568,-.049],[.054,.586,.004]];
+    cord(spine,necklace,.006,0x613625);
+    for(const s of [-1,1]){
+        for(const [x,y,z] of [[.079,.524,-.141],[.045,.488,-.176],[.022,.474,-.185]]){
+            oval(spine,band,x*s,y,z,.011,.011,.012);
+        }
+        oval(spine,0xffefbf,.069*s,.497,-.172,.011,.026,.012).rotation.z=-s*.41;
+    }
     const pendant=mesh(spine,new T.LatheGeometry([[0,-.033],[.014,-.014],[.021,.006],[.013,.021],[.005,.026],[0,.026]]
         .map(([r,y])=>new T.Vector2(r,y)),12),0x438a7e);
-    pendant.position.set(0,.454,-.169);pendant.scale.z=.48;
-    const knot=createNavigatorHead(neck);
+    pendant.position.set(0,.448,-.198);pendant.scale.z=.48;
+    const animateHead=createNavigatorHead(neck);
     for(const side of [-1,1]){
         const ear=joint(neck,side*.107,.143,.005);
         ear.rotation.x=.16;
@@ -201,9 +211,6 @@ export function createRunner(scene) {
             [side*.016,.028,-.001],[side*.012,.017,-.013]],.004,skin);
         oval(ear,band,side*.014,-.028,-.003,.005,.006,.005);
     }
-    const tie=joint(knot,.036,-.022,.049);
-    panel(tie,[[0,0,0,.018,.001],[.015,-.067,.029,.022,.003],[.022,-.125,.041,.014,.010]],sash);
-
     const thigh=.425,calf=.411;
     const limbs=[-1,1].map(s=>{
         const leg=limb(hips,s*.105,0,thigh,[
@@ -212,34 +219,48 @@ export function createRunner(scene) {
             [-.425,.066,.068,-.012],[-.365,.076,.086,-.014],[-.30,.087,.098,-.012],
             [-.21,.104,.119],[-.13,.114,.125],[-.045,.105,.12],[.045,.073,.085]
         ],true);
-        garment(leg.anchor,[[-.313,.096,.109,-.012],[-.27,.101,.118,-.008],
-            [-.185,.117,.13],[-.105,.122,.133],[-.04,.111,.127]],mantle);
-        garment(leg.bend,[[-.352,.052,.06],[-.265,.066,.082,.014],
-            [-.185,.085,.098,.021],[-.118,.082,.092,.019],[-.089,.075,.084,.018]],coir);
+        garment(leg.anchor,[[-.314,.107,.121,-.012],[-.256,.109,.124,-.008],
+            [-.192,.119,.141],[-.105,.124,.15],[-.055,.117,.135],[.005,.095,.100]],teal);
+        garment(leg.anchor,[[-.302,.11,.126,-.011],[-.206,.121,.14]],mantle);
+        garment(leg.anchor,[[-.318,.109,.124,-.012],[-.301,.111,.128,-.011]],gold);
+        oval(leg.bend,skin,0,0,-.008,.066,.069,.067);
+        garment(leg.bend,[[-.374,.051,.059],[-.322,.059,.071,.009],
+            [-.261,.069,.089,.019],[-.20,.085,.102,.024]],coir);
+        for(const h of [-.365,-.34,-.219]){
+            const r=h<-.32?.055:.084;
+            garment(leg.bend,[[h,r,r+.008,h<-.32?0:.022],[h+.012,r+.003,r+.012,h<-.32?0:.022]],gold);
+        }
         const foot=joint(leg.bend,0,-calf);
         oval(foot,skin,0,-.007,-.054,.057,.049,.113);
-        oval(foot,0x594632,0,-.041,-.058,.061,.022,.128);
+        oval(foot,0x342328,0,-.041,-.058,.066,.022,.134);
+        oval(foot,0x915332,0,-.027,-.058,.065,.016,.133);
+        garment(foot,[[-.029,.054,.064,.012],[.018,.054,.064,.012]],coir);
         for(const side of [-1,1])
-            cord(foot,[[side*.052,-.025,-.092],[side*.032,.028,-.076],[-side*.026,.032,-.044],[-side*.051,-.02,-.025]],.008,0xb48753);
-        const arm=limb(spine,s*.222,.477,.273,[
-            [-.517,.032,.034],[-.467,.037,.04],[-.397,.049,.058],[-.345,.059,.064],
-            [-.305,.051,.051],[-.273,.047,.05,.009],[-.235,.049,.061,.006],
-            [-.177,.065,.088,.005],[-.132,.071,.091]
+            cord(foot,[[side*.052,-.025,-.092],[side*.032,.028,-.076],[-side*.026,.032,-.044],[-side*.051,-.02,-.025]],.013,0x7d4427);
+        const arm=limb(spine,s*.244,.467,.287,[
+            [-.55,.04,.043],[-.51,.046,.052],[-.455,.056,.068],[-.386,.073,.082],
+            [-.339,.067,.073],[-.287,.056,.062,.012],[-.247,.07,.083,.004],
+            [-.182,.088,.103,-.007],[-.137,.091,.101],[-.081,.083,.091]
         ]);
-        const wrist=joint(arm.bend,0,-.249);
-        oval(wrist,skin,0,-.032,0,.032,.048,.041);
-        // Relaxed fingers curl toward the palm, with staggered knuckles.
+        // Rounded deltoids and elbows cover the compression at the
+        // inside of each bent arm.
+        oval(arm.anchor,skin,0,-.055,0,.099,.132,.117);
+        oval(arm.bend,skin,0,0,.013,.057,.06,.061);
+        garment(arm.anchor,[[-.209,.090,.105,-.004],[-.182,.095,.112,-.007],
+            [-.152,.098,.113,-.003],[-.104,.101,.115]],
+            s<0?sash:ink);
+        garment(arm.anchor,[[-.209,.092,.108,-.004],[-.189,.096,.113,-.006]],gold);
+        const wrist=joint(arm.bend,0,-.266);
+        oval(wrist,skin,0,-.039,-.01,.046,.059,.049);
         for(let finger=0;finger<4;finger++){
-            const length=.027-.003*Math.abs(finger-1);
-            const digit=oval(wrist,skin,-s*.006,-.061+finger*.002,
-                -.028+finger*.018,.015,length,.011);
-            digit.rotation.z=-s*.48;
+            const digit=oval(wrist,skin,-s*.018,-.079+finger*.004,-.041+finger*.024,.029,.028,.016);
+            digit.rotation.z=-s*.46;
         }
-        oval(wrist,skin,-s*.024,-.033,-.030,.014,.030,.016).rotation.x=.42;
-        garment(arm.bend,[[-.235,.042,.045],[-.195,.049,.053],
-            [-.111,.059,.068],[-.068,.065,.069]],coir);
-        garment(arm.anchor,[[-.153,.075,.091],[-.137,.082,.096],[-.109,.087,.096]],
-            s<0?sash:mantle);
+        oval(wrist,skin,-s*.038,-.041,-.038,.02,.04,.021).rotation.x=.47;
+        garment(arm.bend,[[-.265,.054,.061],[-.198,.061,.072],[-.143,.074,.088],[-.094,.079,.09]],coir);
+        for(const [h,r] of [[-.25,.057],[-.225,.061],[-.121,.081]]) {
+            garment(arm.bend,[[h,r,r+.011],[h+.013,r+.002,r+.011]],gold);
+        }
         return {s,leg,foot,arm,wrist};
     });
     // A single skinned shoulder girdle joins the neck, chest and deltoids.
@@ -302,56 +323,55 @@ export function createRunner(scene) {
     spine.add(shoulders);spine.updateWorldMatrix(true,true);
     shoulders.bind(new T.Skeleton([spine,...limbs.map(l=>l.arm.anchor)]));
     shoulders.castShadow=true;shoulders.frustumCulled=false;
+    lightCharacter(root);
     const inversePelvis=new T.Quaternion(),ankleTarget=new T.Vector3();
-    let lastTime=0,airborne=false,impact=0;
     const mix=T.MathUtils.lerp;
     return function pose(state,distance,p,t,menu,stumble=0,bite=null,hold=0,intro=0){
-        const dt=Math.min(.08,Math.max(0,t-lastTime));lastTime=t;
         const opening=state==='intro';
         const glance=opening ? Math.sin(Math.PI*T.MathUtils.smoothstep(intro,3.4,6.1)) : 0;
         const walking=opening && intro<4.62;
         const falling=p.drop, pivot=p.pivot;
         const collision=p.impact && impactPose(p.impact.kind,p.impact.phase);
         const drop=falling?ease(falling.phase/.52):0;
-        const running=state==='playing' || state==='falling' || opening,air=T.MathUtils.smoothstep(p.y,0,.3);
-        if(running && !p.y && airborne)impact=1;
-        if(!running)impact=0;
-        airborne=p.y>0;impact*=Math.exp(-11*dt);
-        const stride=walking?walkStride:runStride, stance=walking?.54:.177;
-        const cycle=running?stridePhase(distance,stride):0,angle=cycle*2*Math.PI;
-        const support=Math.cos(angle-stance*Math.PI);
+        const running=state==='playing' || state==='falling' || opening;
+        const air=falling ? 0 : T.MathUtils.smoothstep(p.y,0,.38);
+        const descent=ease((2.3-p.velocity)/8.5);
+        const stride=walking ? walkStride : opening ? runStride : p.stride || runStride;
+        const stance=walking ? .54 : .81/stride;
+        const cycle=!running ? 0 : opening ? stridePhase(distance,stride) : p.phase;
+        const angle=cycle*2*Math.PI, support=Math.cos(angle-stance*Math.PI);
         const drive=opening && !walking?ease((intro-5.17)/1.15):1;
         const c=p.crouch, travel=running?drive*(1-c)*(1-air)*(1-drop)*(1-(collision?.weight||0))*(1-Math.max(p.fallen,p.kneeling)):0;
         const {fallen, kneeling} = p;
-        const lean=T.MathUtils.clamp((p.laneVelocity||0)*.12,-1.55,1.55), breath=Math.sin(t*2.2)*.008;
-        root.position.set(p.x,p.y,stumble*.48);root.rotation.z=-lean*.105-stumble*.61;
-        root.rotation.y=menu*2.48*(1-stumble)-lean*.15+stumble*.48;
-        if(pivot){
-            root.rotation.y+=pivot.yaw;
-            root.rotation.z-=pivot.lean*.26;
-        }
+        const lean=p.lean || 0, breath=Math.sin(t*2.2)*.008;
+        root.position.set(p.x,p.y,stumble*.48);
+        root.rotation.z=-stumble*.61;
+        root.rotation.y=menu*2.48*(1-stumble)-lean*.25+stumble*.48+(pivot?.yaw||0);
         const load=Math.cos(2*(angle-Math.PI*stance));
-        const height=walking?.815+.016*load:.815-.040*load;
-        const hipY=mix(.845+(height-.845)*travel-.086*impact,.335,c);
-        hips.position.set(-.021*support*travel,hipY,0);
+        const height=walking?.815+.016*load:.81-.052*load+.019*Math.sin(2*(angle-Math.PI*stance));
+        const hipY=mix(.824+(height-.824)*travel-.088*(p.land||0),.295,c);
+        hips.position.set(-.028*support*travel+.036*lean,hipY,0);
         // Pivot at the pelvis so the shoulder lands beside the hip. The trailing
         // leg folds under the body as the hands push it back onto one knee.
         hips.position.y = mix(hipY, .255, fallen);
         hips.position.y = mix(hips.position.y, .44, kneeling);
         hips.rotation.x = -.24*fallen - .16*kneeling;
-        hips.rotation.y=-.112*Math.cos(angle-.2)*travel;
-        spine.rotation.set(-.08+((walking?-.02:-.15)+.028*load)*travel-.93*c-.12*air+breath,
-            .235*Math.cos(angle-.36)*travel,-.055*support*travel);
-        hips.rotation.z=-.050*support*travel + 1.48*fallen + .13*kneeling;
+        const twist=Math.cos(angle+1.24)*travel, bank=lean*.21+(pivot?.lean||0)*.32;
+        const sprint=Math.min(1,(p.speed || 8)/11);
+        hips.rotation.y=-.125*twist;
+        spine.rotation.set(-.065+(walking?-.035:-.235-.115*sprint+.022*load)*travel
+            -.99*c-air*(.24-.14*descent)-.17*(p.land||0)+breath,
+            .35*twist+air*(p.leadFoot||1)*.22,-.052*support*travel-bank);
+        hips.rotation.z=-.043*support*travel+1.48*fallen+.13*kneeling;
         spine.rotation.y-=.45*glance+.26*fallen;
         spine.rotation.x-=.16*fallen+.50*kneeling;
         spine.rotation.x+=walking ? .12 : 0;
-        neck.rotation.x=-spine.rotation.x*.73;
+        neck.rotation.x=-spine.rotation.x*.68;
         neck.rotation.y=-.78*(hips.rotation.y+spine.rotation.y)-lean*.12-1.34*glance;
         neck.rotation.z=-(hips.rotation.z+spine.rotation.z)*.78*travel;
         if(pivot){
-            hips.position.y-=.13*pivot.plant;
-            spine.rotation.y-=pivot.lean*.32;
+            hips.position.y-=.065*pivot.plant;
+            spine.rotation.y-=pivot.lean*.14;
             neck.rotation.y-=pivot.lean*.35;
         }
         if(collision){
@@ -370,26 +390,28 @@ export function createRunner(scene) {
             neck.rotation.x+=drop*(reaching?-.48:.24);
         }
         wrap.rotation.z=.032*Math.sin(angle)*travel;
-        knot.rotation.x=.08*Math.sin(angle*2)*travel;
-        tails.rotation.x=-.16-.58*travel-.18*air-.12*Math.sin(angle)*travel;
-        tails.rotation.z=.13*Math.sin(angle-.7)*travel+(pivot?.lean||0)*.35;
+        const billow=Math.min(1,travel+air+(p.grip||0)+c);
+        const wind=lean+(pivot?.lean||0);
+        pennant(t,billow,wind,p.velocity,c);
+        ribbon(t+.16,billow,wind,p.velocity,c);
         flask.rotation.x=-.06+.13*Math.sin(angle-.6)*travel+.14*air;
-        tie.rotation.x=-.22-.35*travel+.12*Math.sin(angle)*travel;
+        animateHead(t,angle,travel,wind,p.velocity,p.land||0);
         inversePelvis.copy(hips.quaternion).invert();
         for(const {s,leg,foot,arm,wrist} of limbs){
             const phase=stridePhase(cycle,1,s>0?.5:0);
-            const step=footPath(phase,stride,stance,walking?.11:.395);
-            const contact=Math.min(1,phase/stance);
-            const roll=phase<stance
-                ? .18*(1-ease(contact/.43))-(walking?.43:.70)*ease((contact-.47)/.53)
-                : mix(walking?-.43:-.70,.18,ease((step.swing-.12)/.66));
-            const pitch=roll*travel;
+            const step=walking ? footPath(phase,stride,stance,.11) : sprintStep(phase,stride);
+            const roll=walking ? .12*Math.cos(2*Math.PI*phase) : step.pitch;
+            const leading=s===p.leadFoot;
+            const pitch=roll*travel+air*(leading?-.65+.82*descent:-1+.5*descent);
             const cos=Math.cos(pitch),sin=Math.sin(pitch);
             const sole=.041*cos-.058*sin+Math.hypot(.022*cos,.128*sin);
             let targetZ=mix(s*.055,step.z,travel);
-            let targetY=sole+.003+step.y*travel;
-            targetZ=mix(targetZ,s*.29,air);targetY+=air*(s>0?.31:.18);
-            targetZ=mix(targetZ,s>0?-.69:.27,c);
+            let targetY=sole+.004+step.y*travel;
+            // Fold the takeoff heel, drive the opposite knee, then reach
+            // the leading foot down and ahead as the centre of mass falls.
+            targetZ=mix(targetZ,leading?-.08-.23*descent:.58-.18*descent,air);
+            targetY+=air*(leading?.42-.38*descent:.33-.21*descent);
+            targetZ=mix(targetZ,s>0?-.69:.31,c);
             // Undo the pelvis sway and twist before solving for the ankle.
             // The sandal can stay on its mark while the torso passes over it.
             ankleTarget.set(leg.anchor.position.x,targetY,targetZ).sub(hips.position)
@@ -404,11 +426,14 @@ export function createRunner(scene) {
             leg.bend.rotation.x=-knee;
             foot.rotation.x=knee-upper+pitch;
             foot.rotation.z=-(hips.rotation.z+leg.anchor.rotation.z)*travel;
-            const counter=Math.cos(phase*2*Math.PI-.34)*travel;
-            arm.anchor.rotation.set(-.28-(walking?.50:.87)*counter+s*.46*air-.23*c,
-                -s*.12*counter,s*(.12+.27*c+.13*air));
-            arm.bend.rotation.x=.62+(walking?.18:.68)*travel-.31*counter+.32*air;
-            wrist.rotation.x=.15*Math.sin(phase*2*Math.PI-.70)*travel;
+            // The arm drives forward when the same-side foot pushes back.
+            const swing=2*Math.PI*phase;
+            const counter=Math.cos(swing-1.44)*travel;
+            const pump=walking?.38:.93+.12*sprint;
+            arm.anchor.rotation.set(-.015+pump*counter+(leading?-.65:.9)*air-.45*c,
+                s*.22*counter,s*(.216+.24*c+.29*air*descent+.12*Math.abs(lean)));
+            arm.bend.rotation.x=.60+(walking?.23:.83)*travel+.18*counter+.69*air-.33*c;
+            wrist.rotation.x=-.13+.10*Math.sin(swing-1.8)*travel;
             // Tuck the lower arm at impact; plant the near foot and unfold the
             // other leg from the ground before blending back into the run.
             leg.anchor.rotation.x = mix(leg.anchor.rotation.x, s>0 ? .60 : .15, fallen);
@@ -422,8 +447,6 @@ export function createRunner(scene) {
             arm.bend.rotation.x = mix(arm.bend.rotation.x, .35, kneeling);
             if(pivot){
                 const outside=s!==pivot.direction;
-                leg.anchor.rotation.x+=pivot.plant*(outside?.20:-.30);
-                leg.bend.rotation.x-=pivot.plant*(outside?.25:.56);
                 arm.anchor.rotation.z+=s*pivot.plant*(outside?.65:.18);
                 arm.anchor.rotation.x-=pivot.lean*s*.38;
             }

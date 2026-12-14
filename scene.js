@@ -2,21 +2,24 @@ import {seaLevel,surfaceHeight,forEachSplashDrop} from './water.js';
 import {courses,routePoint,cableHeight,openSpan,viewPoint} from './courses.js';
 import {renderPixelRatio} from './viewport.js?v=35';
 import {ease,stridePhase,runStride,walkStride,gallopStride} from './motion.js';
+import {jumpSpeed} from './guidance.js';
 import {caveFaces,tripStoneAt} from './cave.js';
 // World units are metres. The camera looks along +z, with the runner at z = 8.
 export function createScene(canvas, laneWidth) {
     const ctx = canvas.getContext('2d');
     const backdrop=new Image();backdrop.src='./assets/island-horizon.webp';
     const foliage=new Image();foliage.src='./assets/island-flora.webp';
-    const wash=new Image();wash.src='./assets/trail-wash.webp';
+    const wash=new Image();wash.src='./assets/causeway.webp';
     const trailColors=new Map();
     function trailPaint(land){
         if(!wash.naturalWidth)return null;
         if(!trailColors.has(land)){
-            const tile=document.createElement('canvas');tile.width=256;tile.height=512;
-            const brush=tile.getContext('2d');brush.drawImage(wash,0,0,256,512);
+            const tile=document.createElement('canvas');tile.width=512;tile.height=1024;
+            const brush=tile.getContext('2d');brush.translate(0,1024);brush.scale(1,-1);
+            brush.drawImage(wash,0,0,512,1024);
+            brush.globalAlpha=land===courses[0]?.08:.55;
             brush.globalCompositeOperation='multiply';brush.fillStyle='#'+land.stone[1].toString(16);
-            brush.fillRect(0,0,256,512);trailColors.set(land,tile);
+            brush.fillRect(0,0,512,1024);trailColors.set(land,tile);
         }
         return trailColors.get(land);
     }
@@ -239,8 +242,10 @@ export function createScene(canvas, laneWidth) {
                 const nearX=b[0]-a[0],nearY=b[1]-a[1];
                 const alongX=(c[0]+d[0]-a[0]-b[0])/2,alongY=(c[1]+d[1]-a[1]-b[1])/2;
                 ctx.save();ctx.clip();
-                ctx.transform(nearX/256,nearY/256,alongX/64,alongY/64,a[0],a[1]);
-                ctx.drawImage(tile,0,((at%8+8)%8)*64,256,64,-6,-1,268,66);
+                const rowHeight=tile.height/10;
+                ctx.transform(nearX/tile.width,nearY/tile.width,alongX/rowHeight,alongY/rowHeight,a[0],a[1]);
+                ctx.drawImage(tile,0,((localAt%10+10)%10)*rowHeight,tile.width,rowHeight,
+                    -3,-1,tile.width+6,rowHeight+2);
                 ctx.restore();
             }
             if(openSpan(land,localAt+1))face('#e3ba79',[-edge,.02,f],[edge,.02,f],[edge,.02,f-.16],[-edge,.02,f-.16]);
@@ -253,12 +258,18 @@ export function createScene(canvas, laneWidth) {
         }
     }
     function gem(e,z,t) {
-        const x=e.x, y=e.height+.08*Math.sin(t*3+e.at), ring=[];
-        for(let i=0;i<6;i++){const a=i*tau/6+t*2;ring.push([x+Math.cos(a)*.28,y,z+Math.sin(a)*.28]);}
+        const size=1-ease((z-runnerDepth-17)/11);
+        if(!size)return;
+        const x=e.x, y=e.height+.035*Math.sin(t*3+e.at*.55), ring=[];
+        for(let i=0;i<6;i++){const a=i*tau/6+t*2;ring.push([x+Math.cos(a)*.21*size,y,z+Math.sin(a)*.21*size]);}
+        const [gx,gy]=project(x,y,z), r=focal*.44*size/z;
+        const shine=ctx.createRadialGradient(gx,gy,0,gx,gy,r);
+        shine.addColorStop(0,'#fff1a6da');shine.addColorStop(1,'#ffbf1500');
+        ellipse(shine,gx,gy,r,r);
         const facets=ring.map((p,i)=>[p,ring[(i+1)%6],i]).sort((a,b)=>b[0][2]+b[1][2]-a[0][2]-a[1][2]);
         for(const [a,b,i] of facets){
-            face(['#fff2aa','#ffd36a','#f5af41'][i%3],a,b,[x,y+.42,z]);
-            face(['#e99932','#c47728','#edac44'][i%3],a,b,[x,y-.38,z]);
+            face(['#fff2aa','#ffd36a','#f5af41'][i%3],a,b,[x,y+.29*size,z]);
+            face(['#e99932','#c47728','#edac44'][i%3],a,b,[x,y-.28*size,z]);
         }
     }
     function timber(x,y,z,half,radius,bindings){
@@ -342,12 +353,12 @@ export function createScene(canvas, laneWidth) {
         }
         if(!athlete.naturalWidth)return;
         const walking=intro!=null && intro<2.8;
-        const cycle=stridePhase(distance,walking?walkStride:runStride);
+        const cycle=intro!=null ? stridePhase(distance,walking?walkStride:runStride) : player.phase || 0;
         const gait=Math.floor(24*cycle);
         let frame=gait%8,row=Math.floor(gait/8)+(walking?3:0);
         if(!active){row=7;frame=7;}
         else if(player.crouch>.08){row=6;frame=Math.round(player.crouch*7);}
-        else if(player.y>.08){row=7;frame=Math.min(6,Math.floor(cycle*8));}
+        else if(player.y>.08){row=7;frame=Math.round(6*ease((jumpSpeed-player.velocity)/(2*jumpSpeed)));}
         let actionRow=0,u=0,weight=0,mirror=1;
         if(actions.naturalWidth){
             if(intro!=null && intro>=2.8 && intro<6.25){
@@ -371,7 +382,7 @@ export function createScene(canvas, laneWidth) {
         ctx.rotate((player.laneVelocity||0)*.012+stumble*.61);
         if(weight<1){
             ctx.globalAlpha=(1-weight)*(1-grip);
-            ctx.drawImage(athlete,frame*160,row*224,160,224,-.75*scale,-1.92*scale,1.5*scale,2.1*scale);
+            ctx.drawImage(athlete,frame*160,row*224,160,224,-.8*scale,-2.01*scale,1.6*scale,2.24*scale);
         }
         if(weight>0){
             ctx.scale(mirror,1);
@@ -383,7 +394,7 @@ export function createScene(canvas, laneWidth) {
         }
         ctx.restore();
     }
-    return function draw(state, distance, player, entities, time, menuBlend, chase,selectedCourse) {
+    return function draw(state, distance, player, entities, time, menuBlend, chase,selectedCourse,pickups) {
         const width=canvas.clientWidth, height=canvas.clientHeight;
         if(!width || !height)return;
         const ratio=renderPixelRatio(width,height);
@@ -474,12 +485,13 @@ export function createScene(canvas, laneWidth) {
             const finishZ=trackZ(gateAt);
             if(finishZ>1.5)items.push({z:finishZ,draw:()=>{
                 const trim=['#dfa651','#ac7d44','#ffe2a3'];
-                for(const x of [-2.75,2.75])box(x,0,finishZ,.12,3.55,.12,trim);
-                box(0,3.4,finishZ,2.85,.30,.12,trim);
+                for(const x of [-2.75,2.75])box(x,0,finishZ,.12,4.6,.12,trim);
+                box(0,4.4,finishZ,2.85,.30,.12,trim);
             }});
         }
         for(const e of entities){
             const z=e.at-distance+8+pullback;
+            if(e.kind==='gate' && e.at-distance<=-1.5)continue;
             if(z>1.5&&z<155)items.push({z,draw:()=>e.kind==='gem'?gem(e,z,time):obstacle(e,z,time)});
         }
         const gripped=(state==='catching'||state==='over') && chase.hold>0 && capture.naturalWidth>0;
@@ -494,6 +506,16 @@ export function createScene(canvas, laneWidth) {
             if(z>1.5 && !chase.failure && !openSpan(course,distance+z-runnerDepth))items.push({z,draw:()=>beast(chase.x,z,chase.stride,chase.wake,opening?chase.intro:null)});
         }
         items.sort((a,b)=>b.z-a.z).forEach(item=>item.draw());
+        for(const pickup of pickups){
+            const age=(time-pickup.time)/.48;
+            const [cx,cy]=project(pickup.x,pickup.height,runnerDepth);
+            for(let i=0;i<10;i++){
+                const angle=i*2.4+pickup.time*3, radius=(.2+age)*focal/runnerDepth;
+                const x=cx+radius*Math.cos(angle), y=cy+radius*Math.sin(angle);
+                const r=(1-age)*.09*focal/runnerDepth;
+                polygon('#fff8a4',[[x-r,y],[x,y-1.5*r],[x+r,y],[x,y+1.5*r]]);
+            }
+        }
         const shade=ctx.createLinearGradient(0,0,portrait?0:w,portrait?h:0);
         shade.addColorStop(0,`rgba(14,33,45,${.12+.74*menuBlend})`);
         shade.addColorStop(.52,`rgba(14,33,45,${.02+.25*menuBlend})`);shade.addColorStop(1,'transparent');

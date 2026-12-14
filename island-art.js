@@ -48,17 +48,45 @@ export function coastalStone(){
     return g;
 }
 
+// Use a single continuous ten-metre surface for each straight. Sample in
+// the local heading of the stone so arrows always point down the trail.
 export function trailMaterial(loader){
-    const map=loader.load('./assets/trail-wash.webp');map.colorSpace=T.SRGBColorSpace;
-    map.wrapT=T.RepeatWrapping;map.anisotropy=4;
-    const mat=new T.MeshStandardMaterial({map,roughness:1});
+    const map=loader.load('./assets/causeway.webp');
+    map.colorSpace=T.SRGBColorSpace;
+    map.wrapT=T.RepeatWrapping;
+    map.anisotropy=8;
+    const mat=new T.MeshStandardMaterial({map,bumpMap:map,bumpScale:.025,roughness:.93});
     mat.onBeforeCompile=shader=>{
-        // Each metre of the instanced trail samples a different strip of paint.
-        shader.vertexShader=shader.vertexShader.replace('#include <uv_vertex>',
-            '#include <uv_vertex>\n vMapUv.y=(vMapUv.y+dot(instanceMatrix[3].xz,vec2(1.0,-1.0)))*0.125;');
+        shader.vertexShader=shader.vertexShader.replace('#include <uv_vertex>',`
+            #include <uv_vertex>
+            float span=length(instanceMatrix[2].xz);
+            float along=dot(instanceMatrix[3].xz,-normalize(instanceMatrix[2].xz));
+            vMapUv.y=(along+.5+(vMapUv.y-.5)*span)*.1;
+            // The turn landing and exposed sides have plain stone faces.
+            if(span>2. || normal.y<.5) vMapUv.x=.115+.77*vMapUv.x;
+            vBumpMapUv=vMapUv;
+        `);
+        shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`
+            float inset=smoothstep(.07,.13,min(vMapUv.x,1.-vMapUv.x));
+            vec3 sandstone=diffuseColor.rgb;
+            #include <color_fragment>
+            float grey=dot(sandstone,vec3(.38,.50,.12));
+            float tint=clamp((1.-vColor.r)*1.55,0.,1.);
+            vec3 rock=mix(sandstone,vec3(grey),tint)*vColor.rgb;
+            // Gentle pools of shade stay attached to the paving as it passes.
+            vec2 p=vMapUv*vec2(6.,10.);
+            float canopy=sin(2.4*p.y+.8*sin(p.x))+sin(3.5*p.x-1.7*p.y)
+                +.41*sin(11.*p.x+8.*p.y+1.6*sin(5.*p.y));
+            float shade=smoothstep(.41,1.67,canopy)*(.11+.26*abs(vMapUv.x-.5)*2.);
+            vec3 tintLight=mix(vec3(1.),vec3(.22,.49,.66),shade);
+            diffuseColor.rgb=mix(sandstone,rock,inset)*(.83+.10*inset)*tintLight;
+        `);
     };
     return mat;
 }
+
+// White preserves the original sandstone. Cooler tints mark the later islands.
+export const trailTints=[0xfffafa,0x9e918a,0xc0d5c4,0xe3e1d9,0xe2bd98,0xa3c2ca];
 
 export function waterMaterial(time){
     const mat=new T.MeshStandardMaterial({color:0x43a8aa,roughness:.34,metalness:.09});
@@ -103,7 +131,17 @@ export function waterMaterial(time){
             float crest=smoothstep(.015,.20,waveHeight);
             float front=length(waterPoint-waterImpact.xy)-2.8*waterImpact.z;
             float foam=waterImpact.w*exp(-5.*front*front-1.6*max(0.,waterImpact.z));
-            diffuseColor.rgb*=.80+.30*crest;
+            float spangle=sin(3.6*waterPoint.x+1.7*waterPoint.y+waterTime*1.2);
+            diffuseColor.rgb*=vec3(.52,1.18,1.40)*(.82+.50*crest);
+            vec2 q=waterPoint*1.64+vec2(.19,.22)*waterTime;
+            float ripple=sin(2.6*q.x+.65*sin(q.y))+sin(2.7*q.y+1.27*sin(q.x))
+                +.58*sin(4.2*(q.x+q.y)+waterTime);
+            float bands=.5+.5*sin(.8*q.x+.64*sin(.6*q.y)+chop*.41);
+            float caustic=1.-smoothstep(.01,.26,abs(ripple));
+            float clarity=1.-smoothstep(.08,.43,length(fwidth(waterPoint)));
+            diffuseColor.rgb*=.82+.20*bands+.08*ripple*clarity;
+            diffuseColor.rgb+=vec3(.05,.14,.116)*caustic*clarity*(.38+.62*bands);
+            diffuseColor.rgb+=vec3(.19,.32,.30)*smoothstep(.76,.98,spangle)*glint;
             diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.73,.91,.84),clamp(.32*crest*glint+foam,0.,.87));`);
     };
     return {mat,origin,heading,impact};
@@ -130,4 +168,102 @@ export function paintedFlora(loader){
         return geo;
     });
     return {shapes,mat};
+}
+
+// Grain follows the cylinder's long axis. The same tile gives the trunks
+// and the timber hurdles dark fissures and narrow strips of exposed wood.
+export function woodMaterial(){
+    const tile=document.createElement('canvas');
+    tile.width=256;tile.height=512;
+    const g=tile.getContext('2d');
+    g.fillStyle='#92532f';g.fillRect(0,0,256,512);
+    for(let i=-8;i<154;i++){
+        const x=i*1.8;
+        g.lineWidth=1.2+1.4*Math.cos(i*7)**2;
+        g.strokeStyle=['#4f2e25aa','#b76e39','#87482f','#e5a76088','#693825'][Math.abs(i)%5];
+        g.beginPath();
+        for(let y=0;y<=512;y+=4){
+            const bend=4*Math.sin(.027*y+.12*x)+2*Math.cos(.085*y+.23*x);
+            g.lineTo(x+bend+.64*Math.sin(i*2+y*4),y);
+        }
+        g.stroke();
+    }
+    for(let j=0;j<14;j++){
+        const x=128+88*Math.sin(j*7),y=j*38;
+        g.fillStyle='#421d15aa';g.beginPath();
+        g.ellipse(x,y,3.3,13,.08,0,Math.PI*2);g.fill();
+        g.lineWidth=1.5;g.strokeStyle='#d39658';g.stroke();
+    }
+    const map=new T.CanvasTexture(tile);map.colorSpace=T.SRGBColorSpace;
+    map.wrapS=T.RepeatWrapping;map.anisotropy=4;
+    return new T.MeshStandardMaterial({map,bumpMap:map,bumpScale:.008,roughness:.88});
+}
+
+// Mipmapped noise gives cliff faces fine grain nearby without flickering
+// in the distance. All the islands share the same two small textures.
+export function cliffMaterials(time){
+    let seed=47;
+    const tile=document.createElement('canvas');tile.width=tile.height=256;
+    const g=tile.getContext('2d');
+    g.imageSmoothingEnabled=true;
+    for(const n of [256,128,64,32,16,8]){
+        const pixels=g.createImageData(n,n);
+        for(let i=0;i<pixels.data.length;i+=4){
+            seed=(Math.imul(1664525,seed)+1013904223)>>>0;
+            pixels.data.fill(seed>>>24,i,i+3);pixels.data[i+3]=255;
+        }
+        const layer=document.createElement('canvas');layer.width=layer.height=n;
+        layer.getContext('2d').putImageData(pixels,0,0);
+        g.globalAlpha=n===256?1:.34;
+        g.drawImage(layer,0,0,256,256);
+    }
+    const grain=new T.CanvasTexture(tile);
+    grain.wrapS=grain.wrapT=T.RepeatWrapping;
+    const rock=new T.MeshStandardMaterial({roughness:.97,vertexColors:true});
+    rock.onBeforeCompile=shader=>{
+        shader.uniforms.grain={value:grain};
+        shader.vertexShader='varying vec3 stonePoint;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+            #include <begin_vertex>
+            stonePoint=(instanceMatrix*vec4(position,1.)).xyz;`);
+        shader.fragmentShader='varying vec3 stonePoint;uniform sampler2D grain;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+            #include <color_fragment>
+            vec3 p=stonePoint;
+            vec2 uv=vec2(p.x-.37*p.z,p.z+.86*p.y+.36*p.x);
+            float n=texture2D(grain,uv*.29).r-.5;
+            float coarse=texture2D(grain,uv*.063).r-.5;
+            float strata=sin(dot(p,vec3(1.6,6.3,.9))+coarse*5.+sin(3.4*p.z+2.*p.x));
+            float edge=smoothstep(.55,.9,strata);
+            diffuseColor.rgb*=.97+.09*strata+.095*edge+.81*n+1.25*coarse;
+            diffuseColor.rgb*=mix(vec3(.29,.45,.55),vec3(1.),smoothstep(-.84,.21,p.y+coarse));`);
+    };
+    const volcano=new T.MeshStandardMaterial({roughness:.94});
+    volcano.onBeforeCompile=shader=>{
+        shader.uniforms.grain={value:grain};
+        shader.vertexShader='varying vec2 slope;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+            #include <begin_vertex>
+            slope=uv;`);
+        shader.fragmentShader='varying vec2 slope;uniform sampler2D grain;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+            #include <color_fragment>
+            float n=texture2D(grain,slope*vec2(4.,1.7)).r-.5;
+            float grooves=sin(slope.x*150.796+11.*n+sin(slope.y*9.));
+            float channel=sin(slope.x*31.416+1.6*sin(8.*slope.y)+.26*sin(slope.y*37.)+n);
+            float stream=1.-smoothstep(.02,.12+fwidth(channel),abs(channel));
+            float lava=max(stream*smoothstep(.42,.79,slope.y+n),smoothstep(.86,.98,slope.y+n*.38));
+            diffuseColor.rgb*=vec3(.62,.54,.68)*(.78+1.25*n+.16*grooves);
+            totalEmissiveRadiance+=vec3(1.,.19,.013)*lava*(.8+.59*slope.y);`);
+    };
+    const cascade=new T.MeshStandardMaterial({roughness:.34,transparent:true,opacity:.88,depthWrite:false});
+    cascade.onBeforeCompile=shader=>{
+        Object.assign(shader.uniforms,{grain:{value:grain},clock:time});
+        shader.vertexShader='varying vec2 fall;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+            #include <begin_vertex>
+            fall=uv;`);
+        shader.fragmentShader='varying vec2 fall;uniform sampler2D grain;uniform float clock;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+            #include <color_fragment>
+            float drops=texture2D(grain,vec2(fall.x*3.,fall.y*.76+clock*.58)).r;
+            float froth=smoothstep(.54,.76,drops)+.36*(1.-smoothstep(.0,.21,fall.y));
+            diffuseColor.rgb=mix(diffuseColor.rgb*vec3(.67,.96,1.),vec3(1.),froth);
+            totalEmissiveRadiance+=vec3(.16,.25,.28)*(.64+froth);`);
+    };
+    return {rock,volcano,cascade};
 }

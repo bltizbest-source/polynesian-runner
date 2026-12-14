@@ -1,5 +1,3 @@
-// The feet follow the square landing. The shoulders lead the pivot and the
-// chase camera finishes rotating a few strides later.
 export function ease(value){
     const t=Math.max(0,Math.min(1,value));
     return t*t*(3-2*t);
@@ -22,17 +20,69 @@ export function footPath(phase,length,stance,clearance){
     return {z:span*(.5-ease(u))+carry,y:clearance*arc**1.6*(1.42-.84*u),swing:u};
 }
 
-export function cornerMotion(turn,metres,delay=0){
-    if(!turn)return null;
-    const travel=metres-turn[0], d=travel-delay, direction=turn[1];
-    if(d<=-1.25 || d>=4.5)return null;
-    const body=ease((d+.48)/3.3), camera=ease(d/4.5);
-    const angle=direction*Math.PI/2;
-    return {phase:(d+1.25)/5.75, direction,
-        viewOffset:angle*(camera-(travel>0?1:0)), yaw:angle*(camera-body),
-        correction:1-ease(d/3),
-        plant:Math.sin(Math.PI*ease((d+1.25)/4.25)),
-        lean:direction*Math.sin(Math.PI*ease((d+1.25)/5.75))};
+// The ankle path is specified in metres from the hip. While the shoe is
+// on the ground its contact moves one metre per metre of trail. During
+// recovery the heel rises first, then the knee drives the foot forward.
+function hermite(a,b,v0,v1,t) {
+    return a+(b-a)*t*t*(3-2*t)+t*(1-t)*(v0*(1-t)-v1*t);
+}
+export function sprintStep(phase,stride) {
+    const stance=.81/stride;
+    if (phase<stance) {
+        const u=phase/stance;
+        const push=ease((u-.46)/.54);
+        const pitch=.10*(1-ease(u/.25))-.88*push;
+        // Roll around the ball of the foot during push-off.
+        const roll=pitch<0 ? .17*(1-Math.cos(pitch))+.05*Math.sin(-pitch) : 0;
+        return {z:phase*stride-.30-roll, y:0, pitch,contact:true};
+    }
+    const u=(phase-stance)/(1-stance), flight=stride-.81;
+    const z0=.51-.17*(1-Math.cos(.88))-.05*Math.sin(.88);
+    let z;
+    if(u<.16) z=hermite(z0,.63,.16*flight,0,u/.16);
+    else if(u<.86) z=hermite(.63,-.47,0,0,(u-.16)/.70);
+    else z=hermite(-.47,-.30,0,.14*flight,(u-.86)/.14);
+    const y=u<.33 ? .50*ease(u/.33) : .50*(1-ease((u-.33)/.67));
+    const pitch=-.88-.27*Math.sin(Math.PI*Math.min(1,u/.50))+ .98*ease((u-.33)/.55);
+    return {z,y,pitch,contact:false};
+}
+
+// Integrate phase, rather than recomputing it from distance when the
+// stride length changes. The lead leg extends for the next touchdown.
+export function advanceGait(p,metres,dt) {
+    if(!dt) return;
+    const speed=metres/dt;
+    p.stride=3.92+Math.max(0,Math.min(1,speed/12)-.58)*2.25;
+    p.land*=Math.exp(-12*dt);
+    if(p.y>0 || p.riding || p.impact || p.duck) return;
+    p.phase=(p.phase+metres/p.stride)%1;
+}
+
+export function moveSideways(p,width,dt) {
+    const target=p.lane*width;
+    // Accelerate into a cut and brake into the new lane. Bound sideways
+    // speed so two quick swipes can't teleport through the middle lane.
+    const rate=p.y>0 ? 14 : 16;
+    const offset=p.x-target, v=p.laneVelocity+rate*offset, decay=Math.exp(-rate*dt);
+    const next=target+(offset+v*dt)*decay;
+    const limit=6.4*dt;
+    p.x+=Math.max(-limit,Math.min(limit,next-p.x));
+    p.laneVelocity=Math.max(-6.4,Math.min(6.4,(p.laneVelocity-rate*v*dt)*decay));
+    p.lean+=(p.laneVelocity/6.4-p.lean)*(1-Math.exp(-13*dt));
+}
+
+export const turnRadius=2.75;
+export function cornerMotion(turn,metres,queuedAt=-Infinity) {
+    if(!turn) return null;
+    const d=metres-turn[0], direction=turn[1];
+    if(Math.abs(d)>=turnRadius) return null;
+    const phase=(d+turnRadius)/(2*turnRadius);
+    // A last-second turn still starts from the current position.
+    const blend=ease((metres-queuedAt)/1.45);
+    const look=ease(phase)*blend;
+    const strength=Math.sin(Math.PI*phase)**2*blend;
+    return {phase,direction,blend,angle:direction*Math.PI/2*look,
+        yaw:direction*Math.PI/2*(look-phase*blend),plant:strength,lean:direction*strength};
 }
 
 // Rows describe pelvis height, forward pitch, side roll, shoulder reach,
